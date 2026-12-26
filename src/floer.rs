@@ -64,7 +64,11 @@ impl FloerComplex {
         if idx == 0 || cz_index > self.max_index {
             self.max_index = cz_index;
         }
-        self.generators.push(FloerCriticalPoint { position, action, cz_index });
+        self.generators.push(FloerCriticalPoint {
+            position,
+            action,
+            cz_index,
+        });
         idx
     }
 
@@ -88,12 +92,16 @@ impl FloerComplex {
     /// Compute the boundary operator ∂: CF_k → CF_{k-1}.
     /// Returns a matrix representing ∂ over Z/2.
     pub fn boundary_matrix(&self, k: i32) -> Vec<Vec<u8>> {
-        let source: Vec<usize> = self.generators.iter()
+        let source: Vec<usize> = self
+            .generators
+            .iter()
             .enumerate()
             .filter(|(_, g)| g.cz_index == k)
             .map(|(i, _)| i)
             .collect();
-        let target: Vec<usize> = self.generators.iter()
+        let target: Vec<usize> = self
+            .generators
+            .iter()
             .enumerate()
             .filter(|(_, g)| Some(g.cz_index) == k.checked_sub(1))
             .map(|(i, _)| i)
@@ -116,7 +124,9 @@ impl FloerComplex {
 
     /// Compute the rank of the boundary matrix over Z/2.
     fn rank_z2(matrix: &[Vec<u8>]) -> usize {
-        if matrix.is_empty() { return 0; }
+        if matrix.is_empty() {
+            return 0;
+        }
         let m = matrix.len();
         let n = matrix[0].len();
         let mut mat: Vec<Vec<u8>> = matrix.to_vec();

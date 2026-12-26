@@ -25,7 +25,10 @@ impl AgentState {
     pub fn new(label: &str, position: &[f64], momentum: &[f64]) -> Self {
         let mut pv = position.to_vec();
         pv.extend_from_slice(momentum);
-        Self { phase_vector: pv, label: label.to_string() }
+        Self {
+            phase_vector: pv,
+            label: label.to_string(),
+        }
     }
 
     /// Position components.
@@ -112,7 +115,11 @@ impl AgentPhaseSpace {
             .map(|i| ModeInfo {
                 mode_index: i,
                 frequency: 1.0, // Standard harmonic oscillator
-                capacity: SymplecticCapacity::ball_gromov_width(1, self.energy_bound / (self.n_dof as f64).sqrt()).value,
+                capacity: SymplecticCapacity::ball_gromov_width(
+                    1,
+                    self.energy_bound / (self.n_dof as f64).sqrt(),
+                )
+                .value,
             })
             .collect()
     }

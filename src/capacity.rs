@@ -49,28 +49,43 @@ impl SymplecticCapacity {
     /// Gromov width of a 2n-dimensional ball of radius r: π r².
     pub fn ball_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
-        Self { value: disc_area(r), kind: CapacityKind::GromovWidth }
+        Self {
+            value: disc_area(r),
+            kind: CapacityKind::GromovWidth,
+        }
     }
 
     /// Gromov width of a symplectic cylinder Z(r) = B²(r) × R^{2n-2}: π r².
     pub fn cylinder_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
-        Self { value: disc_area(r), kind: CapacityKind::GromovWidth }
+        Self {
+            value: disc_area(r),
+            kind: CapacityKind::GromovWidth,
+        }
     }
 
     /// Ekeland-Hofer capacity for a ball: π r².
     pub fn ball_ekeland_hofer(r: f64) -> Self {
-        Self { value: disc_area(r), kind: CapacityKind::EkelandHofer }
+        Self {
+            value: disc_area(r),
+            kind: CapacityKind::EkelandHofer,
+        }
     }
 
     /// Ekeland-Hofer capacity for a cylinder: π r².
     pub fn cylinder_ekeland_hofer(r: f64) -> Self {
-        Self { value: disc_area(r), kind: CapacityKind:: EkelandHofer }
+        Self {
+            value: disc_area(r),
+            kind: CapacityKind::EkelandHofer,
+        }
     }
 
     /// Hofer-Zehnder capacity for a ball: π r².
     pub fn ball_hofer_zehnder(r: f64) -> Self {
-        Self { value: disc_area(r), kind: CapacityKind::HoferZehnder }
+        Self {
+            value: disc_area(r),
+            kind: CapacityKind::HoferZehnder,
+        }
     }
 
     /// The k-th Ekeland-Hofer capacity of the ellipsoid with these semi-axes: the
@@ -108,7 +123,10 @@ impl SymplecticCapacity {
     }
 
     /// Check monotonicity property: if c₁ embeds into c₂, capacity must not decrease.
-    pub fn check_monotonicity(c_source: &SymplecticCapacity, c_target: &SymplecticCapacity) -> bool {
+    pub fn check_monotonicity(
+        c_source: &SymplecticCapacity,
+        c_target: &SymplecticCapacity,
+    ) -> bool {
         c_source.value <= c_target.value + 1e-10
     }
 

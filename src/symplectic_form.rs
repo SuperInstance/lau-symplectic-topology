@@ -41,7 +41,9 @@ pub(crate) fn rank(m: DMatrix<f64>) -> Option<usize> {
     if m.iter().any(|x| !x.is_finite()) {
         return None;
     }
-    let sv = m.try_svd(false, false, f64::EPSILON, 10_000)?.singular_values;
+    let sv = m
+        .try_svd(false, false, f64::EPSILON, 10_000)?
+        .singular_values;
     let max = sv.iter().fold(0.0_f64, |a, &b| a.max(b));
     Some(sv.iter().filter(|&&x| x > TOL * max).count())
 }
@@ -176,7 +178,10 @@ pub struct SymplecticManifold {
 impl SymplecticManifold {
     /// Create a new symplectic manifold.
     pub fn new(name: impl Into<String>, form: SymplecticForm) -> Self {
-        Self { name: name.into(), form }
+        Self {
+            name: name.into(),
+            form,
+        }
     }
 
     /// Standard (R^{2n}, ω₀).

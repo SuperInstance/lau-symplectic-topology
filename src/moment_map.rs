@@ -86,7 +86,6 @@ impl MomentMap {
             .all(|x| x.is_finite())
             .then(|| DVector::from_vec(result))
     }
-
 }
 
 /// Hamiltonian group action.
@@ -111,7 +110,6 @@ impl HamiltonianAction {
             effective: true,
         })
     }
-
 }
 
 #[cfg(test)]
@@ -154,13 +152,10 @@ mod tests {
         assert!((val[1] - 2.0).abs() < 1e-10);
     }
 
-
     #[test]
     fn test_hamiltonian_action_s1() {
         let action = HamiltonianAction::standard_s1(2).unwrap();
         assert!(action.effective);
         assert_eq!(action.group_dim, 1);
     }
-
-
 }

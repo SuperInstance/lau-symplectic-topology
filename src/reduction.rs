@@ -58,7 +58,6 @@ pub fn reduce_to_cp_n(n: usize) -> ReductionResult {
     }
 }
 
-
 /// Reduction of T² action on T*T²: reducing by first S¹ gives T*S¹.
 pub fn reduce_torus_action(total_dim: usize, torus_dim: usize) -> ReductionResult {
     marsden_weinstein_reduce(total_dim, torus_dim, "Reduced torus action")
@@ -74,7 +73,9 @@ pub fn reduce_symplectic_form(
     form: &SymplecticForm,
     moment_map_rank: usize,
 ) -> Option<SymplecticForm> {
-    let reduced_dim = form.dimension().checked_sub(moment_map_rank.checked_mul(2)?)?;
+    let reduced_dim = form
+        .dimension()
+        .checked_sub(moment_map_rank.checked_mul(2)?)?;
     if reduced_dim == 0 || reduced_dim % 2 != 0 {
         return None;
     }

@@ -32,12 +32,20 @@ pub enum LagrangianKind {
 impl LagrangianSubmanifold {
     /// The zero section {y = 0} in R^{2n} with the standard symplectic form.
     pub fn zero_section(n: usize) -> Self {
-        Self { name: format!("Zero section in R^{}", n.saturating_mul(2)), dimension: n, kind: LagrangianKind::ZeroSection }
+        Self {
+            name: format!("Zero section in R^{}", n.saturating_mul(2)),
+            dimension: n,
+            kind: LagrangianKind::ZeroSection,
+        }
     }
 
     /// A fiber {x = x₀} in R^{2n}.
     pub fn fiber(n: usize) -> Self {
-        Self { name: format!("Fiber in R^{}", n.saturating_mul(2)), dimension: n, kind: LagrangianKind::Fiber }
+        Self {
+            name: format!("Fiber in R^{}", n.saturating_mul(2)),
+            dimension: n,
+            kind: LagrangianKind::Fiber,
+        }
     }
 
     /// Graph of exact 1-form df where f is a function on R^n.
@@ -164,9 +172,7 @@ mod tests {
     #[test]
     fn test_non_lagrangian_wrong_dim() {
         let w = SymplecticForm::standard(2).unwrap();
-        let basis = vec![
-            DVector::from_vec(vec![1.0, 0.0, 0.0, 0.0]),
-        ];
+        let basis = vec![DVector::from_vec(vec![1.0, 0.0, 0.0, 0.0])];
         let check = verify_lagrangian(&w, &basis);
         assert!(!check.is_lagrangian);
         assert!(!check.is_half_dimension);

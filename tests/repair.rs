@@ -111,6 +111,9 @@ fn only_real_fixed_points_are_reported() {
 
 #[test]
 fn undecided_embeddings_are_not_yes() {
-    assert_eq!(polydisk_into_polydisk(&[1.0, 4.0], &[2.0, 3.0]).can_embed, None);
+    assert_eq!(
+        polydisk_into_polydisk(&[1.0, 4.0], &[2.0, 3.0]).can_embed,
+        None
+    );
     assert_eq!(ball_into_ball(2, -1.0, 1.0).can_embed, None);
 }
