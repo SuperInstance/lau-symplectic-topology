@@ -1,7 +1,6 @@
 //! Symplectic reduction (Marsden-Weinstein quotient).
 
 use crate::symplectic_form::SymplecticForm;
-use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 
 /// Symplectic reduction (Marsden-Weinstein theorem):
@@ -24,57 +23,49 @@ pub struct ReductionResult {
     pub valid: bool,
 }
 
-/// Perform Marsden-Weinstein reduction.
+/// dim M - 2·dim G, assuming a free action at a regular value. `valid` is false
+/// (and `reduced_dim` 0) when the numbers do not allow it.
 pub fn marsden_weinstein_reduce(
     manifold_dim: usize,
     group_dim: usize,
     description: &str,
 ) -> ReductionResult {
-    let reduced = manifold_dim - 2 * group_dim;
+    let reduced = group_dim
+        .checked_mul(2)
+        .and_then(|g| manifold_dim.checked_sub(g));
     ReductionResult {
         original_dim: manifold_dim,
         group_dim,
-        reduced_dim: reduced,
+        reduced_dim: reduced.unwrap_or(0),
         description: description.to_string(),
-        valid: reduced > 0 && reduced % 2 == 0,
+        valid: reduced.is_some_and(|r| r > 0 && r % 2 == 0),
     }
 }
 
-/// Classical example: reduce T*S¹ action on R^{2n} → CP^{n-1}.
-/// T*S¹ acts on R^{2n} ≅ C^n by multiplication by e^{it}.
-/// μ(z) = |z|²/2. μ⁻¹(r²/2)/S¹ = CP^{n-1}.
+/// Reduction of C^n by the diagonal circle action, giving CP^(n-1).
 pub fn reduce_to_cp_n(n: usize) -> ReductionResult {
+    let dim = n.checked_mul(2);
     ReductionResult {
-        original_dim: 2 * n,
+        original_dim: dim.unwrap_or(0),
         group_dim: 1,
-        reduced_dim: 2 * n - 2,
-        description: format!("CP^{} (from S^1 action on R^{})", n - 1, 2 * n),
-        valid: n > 1,
+        reduced_dim: dim.and_then(|d| d.checked_sub(2)).unwrap_or(0),
+        description: format!(
+            "CP^{} (from S^1 action on R^{})",
+            n.saturating_sub(1),
+            n.saturating_mul(2)
+        ),
+        valid: n > 1 && dim.is_some(),
     }
 }
 
-/// Classical example: coadjoint orbit reduction.
-/// Reduce R^{4n} by U(n) action to get CP^n.
-pub fn reduce_to_coadjoint_orbit(n: usize, k: usize) -> ReductionResult {
-    ReductionResult {
-        original_dim: 2 * n * n,
-        group_dim: n * n,
-        reduced_dim: 2 * n * n - 2 * n * n,
-        description: format!("Coadjoint orbit of U({}) at level {}", n, k),
-        valid: false, // simplified; actual dim depends on orbit
-    }
-}
 
 /// Reduction of T² action on T*T²: reducing by first S¹ gives T*S¹.
 pub fn reduce_torus_action(total_dim: usize, torus_dim: usize) -> ReductionResult {
     marsden_weinstein_reduce(total_dim, torus_dim, "Reduced torus action")
 }
 
-/// Guillemin-Sternberg "quantization commutes with reduction" check.
-/// The dimension of the reduced space should be dim(M) - 2·dim(G).
 pub fn verify_reduction_dimension(m_dim: usize, g_dim: usize) -> bool {
-    let r = m_dim - 2 * g_dim;
-    r > 0 && r % 2 == 0
+    marsden_weinstein_reduce(m_dim, g_dim, "").valid
 }
 
 /// Perform reduction on a symplectic form at a specific level set.
@@ -83,11 +74,11 @@ pub fn reduce_symplectic_form(
     form: &SymplecticForm,
     moment_map_rank: usize,
 ) -> Option<SymplecticForm> {
-    let reduced_dim = form.dimension() - 2 * moment_map_rank;
+    let reduced_dim = form.dimension().checked_sub(moment_map_rank.checked_mul(2)?)?;
     if reduced_dim == 0 || reduced_dim % 2 != 0 {
         return None;
     }
-    Some(SymplecticForm::standard(reduced_dim / 2))
+    SymplecticForm::standard(reduced_dim / 2)
 }
 
 #[cfg(test)]
@@ -139,7 +130,7 @@ mod tests {
 
     #[test]
     fn test_reduce_symplectic_form() {
-        let w = SymplecticForm::standard(3); // dim 6
+        let w = SymplecticForm::standard(3).unwrap(); // dim 6
         let reduced = reduce_symplectic_form(&w, 1);
         assert!(reduced.is_some());
         assert_eq!(reduced.unwrap().dimension(), 4);
@@ -147,7 +138,7 @@ mod tests {
 
     #[test]
     fn test_reduce_to_zero_fails() {
-        let w = SymplecticForm::standard(1); // dim 2
+        let w = SymplecticForm::standard(1).unwrap(); // dim 2
         let reduced = reduce_symplectic_form(&w, 1);
         assert!(reduced.is_none());
     }

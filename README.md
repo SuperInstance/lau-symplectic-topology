@@ -1,20 +1,20 @@
 # lau-symplectic-topology
 
-**Symplectic topology in pure Rust** — symplectic forms, capacities, Lagrangian submanifolds, moment maps, Floer homology, Arnold's conjecture, symplectic reduction, and agent phase space analysis.
+**Linear symplectic algebra and textbook formulas, not a general symplectic topology solver**: closed-form capacities and Betti numbers, subspace checks, and small Z/2 chain homology.
 
 ---
 
 ## What This Does
 
-This crate provides computational tools for **symplectic topology** — the study of symplectic manifolds beyond local linear algebra. It covers:
+This crate provides small computational tools around **symplectic topology**. It covers:
 
 - **Symplectic forms** — skew-symmetric, non-degenerate 2-forms ω on R^{2n}
 - **Symplectic capacities** — Gromov width, Ekeland-Hofer, Hofer-Zehnder capacities
 - **Embedding problems** — Gromov's non-squeezing theorem, ball/cylinder/ellipsoid embeddings
 - **Lagrangian submanifolds** — half-dimensional, totally isotropic submanifolds with verification
-- **Moment maps** — Hamiltonian group actions, torus actions, moment polytopes
+- **Moment maps** — quadratic moment maps of torus actions
 - **Symplectic reduction** — Marsden-Weinstein quotient
-- **Floer homology** — chain complexes, boundary operators, homology computation over Z/2
+- **Floer-style chain complexes** — you supply generators and trajectories; homology over Z/2
 - **Arnold's conjecture** — fixed points of Hamiltonian symplectomorphisms, Betti number bounds
 - **Agent phase space** — modeling AI agent state transitions as symplectic dynamics
 
@@ -26,7 +26,7 @@ Built on `nalgebra` for linear algebra and `serde` for serialization.
 
 A **symplectic form** ω is a closed, non-degenerate 2-form. On R^{2n}, the standard form is:
 
-```
+```text
 ω₀ = Σ dx_i ∧ dy_i   →   matrix [[0, I], [-I, 0]]
 ```
 
@@ -38,7 +38,7 @@ Symplectic topology studies properties invariant under **symplectomorphisms** (d
 
 ```toml
 [dependencies]
-lau-symplectic-topology = "0.1.0"
+lau-symplectic-topology = "0.2"
 ```
 
 ---
@@ -49,7 +49,9 @@ lau-symplectic-topology = "0.1.0"
 use lau_symplectic_topology::*;
 
 // Standard symplectic form on R^4
-let w = SymplecticForm::standard(2);
+use nalgebra::DVector; // add nalgebra = "0.35" to your dependencies
+
+let w = SymplecticForm::standard(2).unwrap();
 assert_eq!(w.dimension(), 4);
 assert_eq!(w.half_dimension(), 2);
 
@@ -60,11 +62,11 @@ assert_eq!(w.apply(&u, &v), 1.0);
 
 // Gromov's non-squeezing: ball of radius 2 into cylinder of radius 1? NO.
 let result = ball_into_cylinder(2, 2.0, 1.0);
-assert!(!result.can_embed);
+assert_eq!(result.can_embed, Some(false));
 
 // Ball of radius 1 into cylinder of radius 2? YES.
 let result = ball_into_cylinder(2, 1.0, 2.0);
-assert!(result.can_embed);
+assert_eq!(result.can_embed, Some(true));
 
 // Lagrangian submanifold: zero section {y=0} in R^4
 let basis = vec![
@@ -82,11 +84,11 @@ let reduced = marsden_weinstein_reduce(6, 1, "S¹ action");
 assert_eq!(reduced.reduced_dim, 4);
 
 // Arnold's conjecture on CP²
-let arnold = arnold_conjecture(ArnoldManifold::CPn(2));
+let arnold = arnold_conjecture(ArnoldManifold::CPn(2)).unwrap();
 assert_eq!(arnold.guaranteed_fixed_points, 3);
 
 // Agent phase space
-let ps = AgentPhaseSpace::new("agent", 2, 5.0);
+let ps = AgentPhaseSpace::new("agent", 2, 5.0).unwrap();
 let s1 = AgentState::new("idle", &[1.0, 0.0], &[0.0, 1.0]);
 let s2 = AgentState::new("active", &[0.0, 1.0], &[1.0, 0.0]);
 assert!(ps.can_transition(&s1, &s2).possible);
@@ -114,10 +116,10 @@ assert!(ps.can_transition(&s1, &s2).possible);
 |---|---|
 | `ball_gromov_width(n, r)` | π r² |
 | `cylinder_gromov_width(n, R)` | π R² |
-| `ellipsoid_gromov_width(axes)` | π · min(aᵢ) |
-| `ellipsoid_ekeland_hofer(axes, k)` | k · π · min(aᵢ) |
+| `ellipsoid_gromov_width(axes)` | π · min(aᵢ)² |
+| `ellipsoid_ekeland_hofer(axes, k)` | k-th smallest of m · π · aᵢ² |
 | `ball_hofer_zehnder(r)` | π r² |
-| `polydisk_gromov_width(radii)` | π · min(rᵢ) |
+| `polydisk_gromov_width(radii)` | π · min(rᵢ)² |
 | `check_monotonicity(c₁, c₂)` | Verify c₁ ≤ c₂ |
 
 ### `embedding` — Symplectic Embedding Problems
@@ -125,9 +127,9 @@ assert!(ps.can_transition(&s1, &s2).possible);
 | Function | Description |
 |---|---|
 | `ball_into_ball(n, r₁, r₂)` | Can B(r₁) embed into B(r₂)? |
-| `ball_into_cylinder(n, r, R)` | Gromov non-squeezing: r ≤ R? |
-| `ellipsoid_into_ball(axes, R)` | Ellipsoid → ball embedding |
-| `polydisk_into_polydisk(a, b)` | Polydisk → polydisk embedding |
+| `ball_into_cylinder(n, r, R)` | Gromov non-squeezing: r ≤ R? (`can_embed` is `Some`/`None`) |
+| `ellipsoid_into_ball(axes, R)` | Ellipsoid → ball: yes, no, or not decided |
+| `polydisk_into_polydisk(a, b)` | Polydisk → polydisk: yes, no, or not decided |
 | `non_squeezing_theorem(n, r, R)` | Boolean: r ≤ R? |
 
 ### `lagrangian` — Lagrangian Submanifolds
@@ -139,8 +141,8 @@ assert!(ps.can_transition(&s1, &s2).possible);
 | `LagrangianSubmanifold::exact_one_form(n, f)` | Graph of df |
 | `verify_lagrangian(form, basis)` | Check isotropic + half-dim |
 | `graph_lagrangian(A)` | Lagrangian as {(x, Ax)} — requires A symmetric |
-| `lagrangian_angle(form, basis)` | Phase of special Lagrangian |
-| `lagrangian_intersection_number(form, b₁, b₂)` | Floer-theoretic intersection |
+| `lagrangian_angle(form, basis)` | arg det(X + iY), if the basis is Lagrangian |
+| `lagrangian_intersection_dimension(form, b₁, b₂)` | Dimension of the intersection of two Lagrangian subspaces |
 
 ### `moment_map` — Hamiltonian Group Actions
 
@@ -150,9 +152,7 @@ assert!(ps.can_transition(&s1, &s2).possible);
 | `MomentMap::diagonal_s1(n)` | Diagonal S¹ on C^n |
 | `MomentMap::torus_action(n, k, weights)` | T^k action with weight matrix |
 | `evaluate(point)` | Compute μ(x) at a point |
-| `check_convexity(points)` | Verify image is convex (Atiyah/Guillemin-Sternberg) |
 | `HamiltonianAction::standard_s1(n)` | Full Hamiltonian S¹ action |
-| `verify_moment_map_condition()` | Check {μ_ξ, μ_η} = μ_{[ξ,η]} |
 
 ### `floer` — Floer Homology
 
@@ -170,11 +170,11 @@ assert!(ps.can_transition(&s1, &s2).possible);
 
 | Function | Description |
 |---|---|
-| `arnold_conjecture(manifold)` | Compute guaranteed # of fixed points |
+| `arnold_conjecture(manifold)` | Arnold bound for CP^n, T^{2n}, S^2 |
 | `betti_numbers_cp_n(n)` | Betti numbers of CP^n |
 | `betti_numbers_torus(n)` | Betti numbers of T^{2n} |
 | `betti_numbers_sphere(n)` | Betti numbers of S^{2n} |
-| `find_fixed_points(h, initials, dt, iters)` | Numerical fixed point search |
+| `find_fixed_points(h, starts, tolerance, iters)` | Newton search for ∇H = 0 |
 
 ### `reduction` — Symplectic Reduction
 
@@ -202,13 +202,13 @@ assert!(ps.can_transition(&s1, &s2).possible);
 
 1. **Forms** (`symplectic_form`): Symplectic forms stored as `DMatrix<f64>`. Validates skew-symmetry and non-degeneracy on construction. Provides subspace testing (isotropic, Lagrangian) and symplectic complement computation via SVD.
 
-2. **Capacities** (`capacity`): Implements the three classical capacities with known formulas for balls, cylinders, ellipsoids, and polydisks. All satisfy monotonicity, conformality, and normalization.
+2. **Capacities** (`capacity`): Implements the three classical capacities with known formulas for balls, cylinders, ellipsoids, and polydisks.
 
-3. **Embeddings** (`embedding`): Uses capacity comparison as necessary conditions. Gromov's non-squeezing is the central obstruction: a ball can't fit through a smaller cylinder.
+3. **Embeddings** (`embedding`): Answers from inclusion, Gromov width and volume; otherwise says it has not decided. Gromov's non-squeezing is the central obstruction: a ball can't fit through a smaller cylinder.
 
 4. **Lagrangians** (`lagrangian`): Verified by checking ω restricted to the subspace vanishes and dimension equals n. Graph Lagrangians {(x, Ax)} require A symmetric.
 
-5. **Moment Maps** (`moment_map`): Linear moment maps for torus actions. Evaluation uses weight matrices. Convexity theorem (Atiyah, Guillemin-Sternberg) is the key structural result.
+5. **Moment Maps** (`moment_map`): Quadratic moment maps for torus actions, evaluated from a weight matrix.
 
 6. **Floer** (`floer`): Chain complex generated by critical points (periodic orbits), differential from Floer trajectories. Homology computed over Z/2 via rank computation of boundary matrices.
 
@@ -253,13 +253,13 @@ Every Hamiltonian symplectomorphism φ on compact (M, ω) has at least as many f
 
 ## Tests
 
-**79 tests** covering:
+Tests cover:
 - Symplectic form construction, validation, and rejection of invalid forms
 - Capacity computations for balls, cylinders, ellipsoids, polydisks
 - Monotonicity and conformality checks
 - Embedding problems and non-squeezing theorem
 - Lagrangian verification for zero sections, fibers, and graph Lagrangians
-- Moment map evaluation and convexity
+- Moment map evaluation
 - Floer complex construction, boundary operators, and homology computation
 - Arnold conjecture for CP^n, S^{2n}, T^{2n}
 - Symplectic reduction dimension formulas

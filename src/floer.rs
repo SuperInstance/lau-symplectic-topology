@@ -1,6 +1,5 @@
 //! Floer homology basics: Morse theory on loop spaces.
 
-use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 
 /// Floer homology is an infinite-dimensional analog of Morse homology
@@ -69,13 +68,21 @@ impl FloerComplex {
         idx
     }
 
-    /// Add a Floer trajectory (differential).
-    pub fn add_trajectory(&mut self, from: usize, to: usize, energy: f64) {
-        self.trajectories.push(FloerTrajectory {
-            from_index: from,
-            to_index: to,
-            energy,
-        });
+    /// Add a trajectory between existing generators whose indices differ by one.
+    /// Returns `false`, adding nothing, otherwise.
+    pub fn add_trajectory(&mut self, from: usize, to: usize, energy: f64) -> bool {
+        let ok = match (self.generators.get(from), self.generators.get(to)) {
+            (Some(a), Some(b)) => a.cz_index.checked_sub(1) == Some(b.cz_index),
+            _ => false,
+        };
+        if ok {
+            self.trajectories.push(FloerTrajectory {
+                from_index: from,
+                to_index: to,
+                energy,
+            });
+        }
+        ok
     }
 
     /// Compute the boundary operator ∂: CF_k → CF_{k-1}.
@@ -88,10 +95,13 @@ impl FloerComplex {
             .collect();
         let target: Vec<usize> = self.generators.iter()
             .enumerate()
-            .filter(|(_, g)| g.cz_index == k - 1)
+            .filter(|(_, g)| Some(g.cz_index) == k.checked_sub(1))
             .map(|(i, _)| i)
             .collect();
 
+        if self.generators.len() > MAX_GENERATORS {
+            return Vec::new();
+        }
         let mut matrix = vec![vec![0u8; target.len()]; source.len()];
         for traj in &self.trajectories {
             if let (Some(si), Some(ti)) = (
@@ -129,25 +139,40 @@ impl FloerComplex {
         rank
     }
 
-    /// Compute Floer homology HF_k over Z/2.
-    /// HF_k = ker(∂_k) / im(∂_{k+1}).
-    pub fn compute_homology(&self, k: i32) -> usize {
+    /// Dimension of the homology in degree `k` over Z/2. `None` if ∂∂ is not zero
+    /// there, or there are more than `MAX_GENERATORS` generators.
+    pub fn compute_homology(&self, k: i32) -> Option<usize> {
+        if self.generators.len() > MAX_GENERATORS {
+            return None;
+        }
         let k_dim = self.generators.iter().filter(|g| g.cz_index == k).count();
         let d_k = self.boundary_matrix(k);
-        let d_k1 = self.boundary_matrix(k + 1);
-        let rank_dk = Self::rank_z2(&d_k);
-        let rank_dk1 = Self::rank_z2(&d_k1);
-        // dim(HF_k) = dim(CF_k) - rank(∂_k) - rank(∂_{k+1})
-        k_dim - rank_dk - rank_dk1
+        let d_k1 = match k.checked_add(1) {
+            Some(above) => self.boundary_matrix(above),
+            None => Vec::new(),
+        };
+        for row in &d_k1 {
+            let mut image = vec![0u8; d_k.first().map_or(0, Vec::len)];
+            for (_, next) in row.iter().zip(&d_k).filter(|(&bit, _)| bit == 1) {
+                for (x, y) in image.iter_mut().zip(next) {
+                    *x ^= y;
+                }
+            }
+            if image.contains(&1) {
+                return None;
+            }
+        }
+        k_dim.checked_sub(Self::rank_z2(&d_k) + Self::rank_z2(&d_k1))
     }
 
-    /// Total rank of Floer homology.
-    pub fn total_rank(&self) -> usize {
-        let mut total = 0;
-        for k in self.min_index..=self.max_index {
-            total += self.compute_homology(k);
+    /// Sum of the homology dimensions over every degree that has a generator.
+    pub fn total_rank(&self) -> Option<usize> {
+        if self.generators.len() > MAX_GENERATORS {
+            return None;
         }
-        total
+        let degrees: std::collections::BTreeSet<i32> =
+            self.generators.iter().map(|g| g.cz_index).collect();
+        degrees.into_iter().map(|k| self.compute_homology(k)).sum()
     }
 }
 
@@ -160,21 +185,26 @@ impl Default for FloerComplex {
 /// Conley-Zehnder index for a periodic orbit.
 /// For the standard harmonic oscillator at level n: CZ = 2n.
 pub fn conley_zehnder_index(harmonic_level: usize) -> i32 {
-    2 * harmonic_level as i32
+    i32::try_from(harmonic_level).map_or(i32::MAX, |l| l.saturating_mul(2))
 }
 
-/// Build a Floer complex for the harmonic oscillator H = Σ ω_i(|z_i|²/2).
-pub fn harmonic_oscillator_complex(n_modes: usize, max_level: usize) -> FloerComplex {
-    let mut complex = FloerComplex::new();
-    for level in 0..=max_level {
-        for mode in 0..n_modes {
-            let pos = vec![0.0; 2 * n_modes];
-            let cz = conley_zehnder_index(level);
-            let action = (level + 1) as f64;
-            complex.add_critical_point(pos, action, cz);
-        }
+/// Largest number of generators for which homology is computed.
+pub const MAX_GENERATORS: usize = 4096;
+
+/// A toy complex with `n_modes` generators in each even degree up to
+/// `2 * max_level` and no trajectories. `None` if it would be too large.
+pub fn harmonic_oscillator_complex(n_modes: usize, max_level: usize) -> Option<FloerComplex> {
+    let size = max_level.checked_add(1)?.checked_mul(n_modes)?;
+    if size > MAX_GENERATORS || n_modes > 1024 {
+        return None;
     }
-    complex
+    let mut complex = FloerComplex::new();
+    for i in 0..size {
+        let level = i / n_modes;
+        let pos = vec![0.0; 2 * n_modes];
+        complex.add_critical_point(pos, (level + 1) as f64, conley_zehnder_index(level));
+    }
+    Some(complex)
 }
 
 #[cfg(test)]
@@ -184,7 +214,7 @@ mod tests {
     #[test]
     fn test_empty_complex() {
         let c = FloerComplex::new();
-        assert_eq!(c.total_rank(), 0);
+        assert_eq!(c.total_rank().unwrap(), 0);
     }
 
     #[test]
@@ -193,8 +223,8 @@ mod tests {
         c.add_critical_point(vec![0.0], 1.0, 0);
         c.add_critical_point(vec![1.0], 2.0, 1);
         // No trajectories → homology = all generators
-        assert_eq!(c.compute_homology(0), 1);
-        assert_eq!(c.compute_homology(1), 1);
+        assert_eq!(c.compute_homology(0).unwrap(), 1);
+        assert_eq!(c.compute_homology(1).unwrap(), 1);
     }
 
     #[test]
@@ -205,7 +235,7 @@ mod tests {
         c.add_critical_point(vec![2.0], 3.0, 0);
         c.add_trajectory(idx1, 0, 1.0);
         // ∂(gen_1) = gen_0, so HF_0 = (gen_0 + gen_2) / im = 1 generator
-        assert_eq!(c.compute_homology(0), 1);
+        assert_eq!(c.compute_homology(0).unwrap(), 1);
     }
 
     #[test]
@@ -232,7 +262,7 @@ mod tests {
 
     #[test]
     fn test_harmonic_oscillator_complex() {
-        let c = harmonic_oscillator_complex(1, 3);
+        let c = harmonic_oscillator_complex(1, 3).unwrap();
         assert_eq!(c.generators.len(), 4); // levels 0,1,2,3, one mode each
     }
 

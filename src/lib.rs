@@ -1,3 +1,4 @@
+#![allow(clippy::empty_line_after_doc_comments, clippy::doc_lazy_continuation, clippy::needless_range_loop)]
 //! # lau-symplectic-topology
 //!
 //! Symplectic topology: the study of symplectic manifolds beyond local linear algebra.

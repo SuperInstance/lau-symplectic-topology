@@ -1,9 +1,10 @@
 [package]
 name = "lau-symplectic-topology"
-version = "0.1.0"
+version = "0.2.0"
+exclude = ["AGENT.md", "memory/"]
 edition = "2021"
 license = "MIT"
-description = "Symplectic topology: capacities, Lagrangian submanifolds, moment maps, Floer homology, and symplectic reduction"
+description = "Linear symplectic algebra checks, closed-form capacity and Betti formulas, and small Z/2 chain homology (not a general symplectic topology solver)"
 repository = "https://github.com/SuperInstance/lau-symplectic-topology"
 
 [dependencies]

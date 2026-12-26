@@ -1,7 +1,7 @@
 //! Lagrangian submanifolds: half-dimensional, totally isotropic submanifolds.
 
-use crate::symplectic_form::SymplecticForm;
-use nalgebra::{DMatrix, DVector};
+use crate::symplectic_form::{columns, rank, SymplecticForm};
+use nalgebra::{Complex, DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
 /// A Lagrangian submanifold (simplified: represented by a parametrization).
@@ -32,46 +32,42 @@ pub enum LagrangianKind {
 impl LagrangianSubmanifold {
     /// The zero section {y = 0} in R^{2n} with the standard symplectic form.
     pub fn zero_section(n: usize) -> Self {
-        Self { name: format!("Zero section in R^{}", 2 * n), dimension: n, kind: LagrangianKind::ZeroSection }
+        Self { name: format!("Zero section in R^{}", n.saturating_mul(2)), dimension: n, kind: LagrangianKind::ZeroSection }
     }
 
     /// A fiber {x = x₀} in R^{2n}.
     pub fn fiber(n: usize) -> Self {
-        Self { name: format!("Fiber in R^{}", 2 * n), dimension: n, kind: LagrangianKind::Fiber }
+        Self { name: format!("Fiber in R^{}", n.saturating_mul(2)), dimension: n, kind: LagrangianKind::Fiber }
     }
 
     /// Graph of exact 1-form df where f is a function on R^n.
     pub fn exact_one_form(n: usize, f_name: &str) -> Self {
         Self {
-            name: format!("Graph of d({}) in R^{}", f_name, 2 * n),
+            name: format!("Graph of d({}) in R^{}", f_name, n.saturating_mul(2)),
             dimension: n,
             kind: LagrangianKind::ExactOneForm,
         }
     }
 }
 
-/// Verify that a set of basis vectors defines a Lagrangian subspace.
+/// Check a basis: `n` independent vectors on which ω vanishes.
 pub fn verify_lagrangian(form: &SymplecticForm, basis: &[DVector<f64>]) -> LagrangianCheck {
-    let n = form.half_dimension();
-    let is_half_dim = basis.len() == n;
-    let mut pairwise_omega = Vec::new();
-    let mut all_zero = true;
-    for i in 0..basis.len() {
-        for j in i..basis.len() {
-            let val = form.apply(&basis[i], &basis[j]);
-            if val.abs() > 1e-10 {
-                all_zero = false;
+    let is_half_dim = basis.len() == form.half_dimension();
+    let is_isotropic = form.is_isotropic(basis);
+    // More than 2n vectors cannot be isotropic and independent; do not list them.
+    let mut pairwise_products = Vec::new();
+    if basis.len() <= form.dimension() {
+        for i in 0..basis.len() {
+            for j in i..basis.len() {
+                pairwise_products.push(form.apply(&basis[i], &basis[j]));
             }
-            pairwise_omega.push(val);
         }
     }
-    let is_isotropic = all_zero;
-    let is_lagrangian = is_half_dim && is_isotropic;
     LagrangianCheck {
-        is_lagrangian,
+        is_lagrangian: form.is_lagrangian_subspace(basis),
         is_isotropic,
         is_half_dimension: is_half_dim,
-        pairwise_products: pairwise_omega,
+        pairwise_products,
     }
 }
 
@@ -93,7 +89,7 @@ pub fn graph_lagrangian(a: &DMatrix<f64>) -> Option<Vec<DVector<f64>>> {
     }
     // Check symmetry
     let diff = a - &a.transpose();
-    if diff.iter().any(|&x| x.abs() > 1e-10) {
+    if !diff.iter().all(|&x| x.abs() <= 1e-10) || n > crate::MAX_HALF_DIM {
         return None;
     }
     // Basis: standard basis vectors (e_i, A*e_i)
@@ -109,68 +105,32 @@ pub fn graph_lagrangian(a: &DMatrix<f64>) -> Option<Vec<DVector<f64>>> {
     Some(basis)
 }
 
-/// Compute the Lagrangian angle (for special Lagrangian submanifolds).
-/// For a linear Lagrangian L in R^{2n} = C^n, the angle is arg(det(U))
-/// where U is the unitary matrix whose columns span L.
-pub fn lagrangian_angle(form: &SymplecticForm, basis: &[DVector<f64>]) -> f64 {
-    // Compute the angle via the determinant of the basis matrix
-    let d = form.dimension();
+/// The phase arg det(X + iY) of a Lagrangian basis with columns (X; Y), for the
+/// standard complex structure. It depends on the orientation of the basis.
+/// `None` if the basis is not Lagrangian for `form`.
+pub fn lagrangian_angle(form: &SymplecticForm, basis: &[DVector<f64>]) -> Option<f64> {
+    if !form.is_lagrangian_subspace(basis) {
+        return None;
+    }
     let n = basis.len();
-    if n != d / 2 || n == 0 {
-        return 0.0;
-    }
-    // Build the basis matrix and compute determinant
-    let mut m = DMatrix::zeros(d, n);
-    for (j, v) in basis.iter().enumerate() {
-        for i in 0..d {
-            m[(i, j)] = v[i];
-        }
-    }
-    // The angle involves the "phase" of the determinant
-    // For a Lagrangian L = {(x, Ax)} with A symmetric, angle relates to arg(det(I + iA))
+    let unit: Vec<DVector<f64>> = basis.iter().map(|v| v / v.amax()).collect();
+    let m = DMatrix::from_fn(n, n, |i, j| Complex::new(unit[j][i], unit[j][n + i]));
     let det = m.determinant();
-    det.atan2(1.0) // Simplified angle computation
+    (det.re.is_finite() && det.im.is_finite() && det.norm_sqr() > 0.0).then(|| det.im.atan2(det.re))
 }
 
-/// Intersection of Lagrangian subspaces (Floer-theoretic intersection number).
-/// For two linear Lagrangians L₁, L₂, the intersection number counts how they meet.
-pub fn lagrangian_intersection_number(
+/// Dimension of the intersection of two Lagrangian subspaces (0 when transverse).
+/// `None` if either basis is not Lagrangian.
+pub fn lagrangian_intersection_dimension(
     form: &SymplecticForm,
     basis1: &[DVector<f64>],
     basis2: &[DVector<f64>],
-) -> usize {
-    // Compute dimension of intersection
-    let d = form.dimension();
-    let n = form.half_dimension();
-    // Stack bases into matrices
-    let mut m1 = DMatrix::zeros(d, n);
-    for (j, v) in basis1.iter().enumerate() {
-        for i in 0..d { m1[(i, j)] = v[i]; }
+) -> Option<usize> {
+    if !form.is_lagrangian_subspace(basis1) || !form.is_lagrangian_subspace(basis2) {
+        return None;
     }
-    let mut m2 = DMatrix::zeros(d, n);
-    for (j, v) in basis2.iter().enumerate() {
-        for i in 0..d { m2[(i, j)] = v[i]; }
-    }
-    // Intersection = null space of [m1 | -m2]
-    // For linear Lagrangians, count dimension of intersection
-    let mut combined = DMatrix::zeros(d, 2 * n);
-    combined.columns_range_mut(0..n).copy_from(&m1);
-    for i in 0..d {
-        for j in 0..n {
-            combined[(i, n + j)] = -m2[(i, j)];
-        }
-    }
-    let svd = combined.svd(true, true);
-    let rank = svd.rank(1e-10);
-    // Dimension of intersection = 2n - rank (kernel dimension)
-    let intersection_dim = 2 * n - rank;
-    // "Intersection number" for transverse case is |det(transition matrix)|
-    // For simplicity return intersection dimension as the "number"
-    if intersection_dim == 0 {
-        1 // Transverse intersection: 1 point (generic)
-    } else {
-        intersection_dim
-    }
+    let both: Vec<DVector<f64>> = basis1.iter().chain(basis2).cloned().collect();
+    Some(both.len() - rank(columns(form.dimension(), &both)?)?)
 }
 
 #[cfg(test)]
@@ -179,7 +139,7 @@ mod tests {
 
     #[test]
     fn test_zero_section_is_lagrangian() {
-        let w = SymplecticForm::standard(2);
+        let w = SymplecticForm::standard(2).unwrap();
         let basis = vec![
             DVector::from_vec(vec![1.0, 0.0, 0.0, 0.0]),
             DVector::from_vec(vec![0.0, 1.0, 0.0, 0.0]),
@@ -192,7 +152,7 @@ mod tests {
 
     #[test]
     fn test_fiber_is_lagrangian() {
-        let w = SymplecticForm::standard(2);
+        let w = SymplecticForm::standard(2).unwrap();
         let basis = vec![
             DVector::from_vec(vec![0.0, 0.0, 1.0, 0.0]),
             DVector::from_vec(vec![0.0, 0.0, 0.0, 1.0]),
@@ -203,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_non_lagrangian_wrong_dim() {
-        let w = SymplecticForm::standard(2);
+        let w = SymplecticForm::standard(2).unwrap();
         let basis = vec![
             DVector::from_vec(vec![1.0, 0.0, 0.0, 0.0]),
         ];
@@ -214,7 +174,7 @@ mod tests {
 
     #[test]
     fn test_non_isotropic() {
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         let basis = vec![
             DVector::from_vec(vec![1.0, 0.0]),
             DVector::from_vec(vec![1.0, 1.0]),
@@ -229,7 +189,7 @@ mod tests {
         let basis = graph_lagrangian(&a);
         assert!(basis.is_some());
         let basis = basis.unwrap();
-        let w = SymplecticForm::standard(2);
+        let w = SymplecticForm::standard(2).unwrap();
         let check = verify_lagrangian(&w, &basis);
         assert!(check.is_lagrangian);
     }
@@ -244,7 +204,7 @@ mod tests {
     #[test]
     fn test_lagrangian_2d_rotation() {
         // Rotated Lagrangian: {t(cos θ, sin θ)} in R^2 is Lagrangian for any θ
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         let basis = vec![DVector::from_vec(vec![1.0, 0.0])];
         let check = verify_lagrangian(&w, &basis);
         assert!(check.is_lagrangian);

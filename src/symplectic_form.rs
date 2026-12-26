@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 /// A symplectic form represented as a 2n×2n skew-symmetric matrix ω.
 /// Must be non-degenerate: det(ω) ≠ 0.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "RawForm")]
 pub struct SymplecticForm {
     /// The 2n × 2n matrix representation of ω
     matrix: DMatrix<f64>,
@@ -13,36 +14,83 @@ pub struct SymplecticForm {
     dimension: usize,
 }
 
+/// Largest half-dimension `n` of R^{2n} that is supported.
+pub const MAX_HALF_DIM: usize = 1024;
+const TOL: f64 = 1e-10;
+
+#[derive(Deserialize)]
+struct RawForm {
+    matrix: DMatrix<f64>,
+    dimension: usize,
+}
+
+impl TryFrom<RawForm> for SymplecticForm {
+    type Error = &'static str;
+    fn try_from(r: RawForm) -> Result<Self, Self::Error> {
+        SymplecticForm::new(r.matrix)
+            .filter(|f| f.dimension == r.dimension)
+            .ok_or("not a symplectic form")
+    }
+}
+
+/// Numerical rank relative to the largest singular value; `None` if it cannot be found.
+pub(crate) fn rank(m: DMatrix<f64>) -> Option<usize> {
+    if m.is_empty() {
+        return Some(0);
+    }
+    if m.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    let sv = m.try_svd(false, false, f64::EPSILON, 10_000)?.singular_values;
+    let max = sv.iter().fold(0.0_f64, |a, &b| a.max(b));
+    Some(sv.iter().filter(|&&x| x > TOL * max).count())
+}
+
+/// Vectors as matrix columns; `None` unless all have length `d`.
+pub(crate) fn columns(d: usize, basis: &[DVector<f64>]) -> Option<DMatrix<f64>> {
+    if basis.iter().any(|v| v.len() != d) {
+        return None;
+    }
+    Some(DMatrix::from_fn(d, basis.len(), |i, j| basis[j][i]))
+}
+
 impl SymplecticForm {
-    /// Create a symplectic form from a skew-symmetric matrix.
-    /// Returns None if the matrix is not square with even dimension or is degenerate.
+    /// A skew-symmetric, non-degenerate matrix of even size up to 2048.
     pub fn new(matrix: DMatrix<f64>) -> Option<Self> {
         let n = matrix.nrows();
-        if n != matrix.ncols() || n % 2 != 0 || n == 0 {
+        if n != matrix.ncols() || !n.is_multiple_of(2) || n == 0 || n > 2 * MAX_HALF_DIM {
             return None;
         }
-        // Check skew-symmetry: ω^T = -ω
+        let max = matrix.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
         let skew = &matrix.transpose() + &matrix;
-        if skew.iter().any(|&x| x.abs() > 1e-10) {
+        if !skew.iter().all(|&x| x.abs() <= TOL * max) {
             return None;
         }
-        // Check non-degeneracy
-        if matrix.determinant().abs() < 1e-10 {
+        // Non-degeneracy, independent of the overall scale.
+        if rank(matrix.clone())? != n {
             return None;
         }
-        Some(Self { matrix, dimension: n })
+        Some(Self {
+            matrix,
+            dimension: n,
+        })
     }
 
-    /// The standard symplectic form ω₀ on R^{2n}:
-    /// ω₀ = Σ dx_i ∧ dy_i, i.e. block matrix [[0, I], [-I, 0]]
-    pub fn standard(n: usize) -> Self {
+    /// ω₀ on R^{2n}, for `1 <= n <= MAX_HALF_DIM`.
+    pub fn standard(n: usize) -> Option<Self> {
+        if n == 0 || n > MAX_HALF_DIM {
+            return None;
+        }
         let size = 2 * n;
         let mut m = DMatrix::<f64>::zeros(size, size);
         for i in 0..n {
             m[(i, n + i)] = 1.0;
             m[(n + i, i)] = -1.0;
         }
-        Self { matrix: m, dimension: size }
+        Some(Self {
+            matrix: m,
+            dimension: size,
+        })
     }
 
     /// Get the matrix representation.
@@ -60,61 +108,59 @@ impl SymplecticForm {
         self.dimension / 2
     }
 
-    /// Evaluate ω(u, v) for two tangent vectors.
+    /// ω(u, v); NaN if a vector has the wrong length.
     pub fn apply(&self, u: &DVector<f64>, v: &DVector<f64>) -> f64 {
+        if u.len() != self.dimension || v.len() != self.dimension {
+            return f64::NAN;
+        }
         u.dot(&(&self.matrix * v))
     }
 
-    /// Check if a linear subspace (given by basis vectors) is isotropic:
-    /// ω restricted to the subspace vanishes.
+    /// Whether ω vanishes on the span of the vectors. Wrong lengths and
+    /// non-finite entries give `false`.
     pub fn is_isotropic(&self, basis: &[DVector<f64>]) -> bool {
-        for i in 0..basis.len() {
-            for j in i..basis.len() {
-                if self.apply(&basis[i], &basis[j]).abs() > 1e-10 {
-                    return false;
-                }
-            }
+        if basis
+            .iter()
+            .any(|v| v.len() != self.dimension || v.iter().any(|x| !x.is_finite()))
+        {
+            return false;
         }
-        true
+        let scale = self.matrix.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
+        (0..basis.len()).all(|i| {
+            (i..basis.len()).all(|j| {
+                let tol = TOL * scale * basis[i].norm() * basis[j].norm();
+                self.apply(&basis[i], &basis[j]).abs() <= tol
+            })
+        })
     }
 
-    /// Check if a linear subspace is Lagrangian: isotropic and half-dimensional.
+    /// `n` linearly independent vectors spanning an isotropic subspace.
     pub fn is_lagrangian_subspace(&self, basis: &[DVector<f64>]) -> bool {
-        basis.len() == self.half_dimension() && self.is_isotropic(basis)
+        let n = self.half_dimension();
+        basis.len() == n
+            && self.is_isotropic(basis)
+            && columns(self.dimension, basis).and_then(rank) == Some(n)
     }
 
-    /// Compute the symplectic complement of a subspace.
-    pub fn symplectic_complement(&self, basis: &[DVector<f64>]) -> Vec<DVector<f64>> {
-        // The symplectic complement is the kernel of ω restricted to the subspace
-        // For each basis vector b, the complement consists of vectors v with ω(b,v) = 0
-        let k = basis.len();
+    /// A basis of the vectors ω-orthogonal to all of `basis`. `None` for wrong
+    /// lengths or non-finite entries.
+    pub fn symplectic_complement(&self, basis: &[DVector<f64>]) -> Option<Vec<DVector<f64>>> {
         let d = self.dimension;
-        if k == 0 {
-            return (0..d).map(|i| {
-            let mut v = DVector::zeros(d);
-            v[i] = 1.0;
-            v
-        }).collect();
+        let pairing = columns(d, basis)?.transpose() * &self.matrix;
+        if pairing.iter().any(|x| !x.is_finite()) {
+            return None;
         }
-        // Build matrix A where A[j,:] = basis[j]^T * ω
-        let mut a_rows = Vec::new();
-        for b in basis {
-            a_rows.push(b.transpose() * &self.matrix);
-        }
-        // Stack into a matrix and find null space
-        let a = DMatrix::from_rows(&a_rows);
-        // SVD to find null space
-        let svd = a.svd(true, true);
-        let mut complement = Vec::new();
-        if let Some(v_t) = &svd.v_t {
-            for i in 0..d {
-                let singular = svd.singular_values[i];
-                if singular < 1e-10 {
-                    complement.push(v_t.row(i).transpose());
-                }
-            }
-        }
-        complement
+        // Zero rows up to d x d or more, so the SVD returns every right vector.
+        let a = pairing.resize_vertically(basis.len().max(d), 0.0);
+        let svd = a.try_svd(false, true, f64::EPSILON, 10_000)?;
+        let v_t = svd.v_t?;
+        let max = svd.singular_values.iter().fold(0.0_f64, |a, &b| a.max(b));
+        Some(
+            (0..d)
+                .filter(|&i| svd.singular_values[i] <= TOL * max)
+                .map(|i| v_t.row(i).transpose())
+                .collect(),
+        )
     }
 }
 
@@ -134,8 +180,9 @@ impl SymplecticManifold {
     }
 
     /// Standard (R^{2n}, ω₀).
-    pub fn rn(n: usize) -> Self {
-        Self::new(format!("R^{}", 2 * n), SymplecticForm::standard(n))
+    pub fn rn(n: usize) -> Option<Self> {
+        let form = SymplecticForm::standard(n)?;
+        Some(Self::new(format!("R^{}", 2 * n), form))
     }
 }
 
@@ -145,7 +192,7 @@ mod tests {
 
     #[test]
     fn test_standard_form_is_skew() {
-        let w = SymplecticForm::standard(2);
+        let w = SymplecticForm::standard(2).unwrap();
         let m = w.matrix();
         let skew = &m.transpose() + m;
         assert!(skew.iter().all(|&x| x.abs() < 1e-10));
@@ -153,13 +200,13 @@ mod tests {
 
     #[test]
     fn test_standard_form_non_degenerate() {
-        let w = SymplecticForm::standard(3);
+        let w = SymplecticForm::standard(3).unwrap();
         assert!(w.matrix().determinant().abs() > 0.5);
     }
 
     #[test]
     fn test_standard_form_2d() {
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         assert_eq!(w.dimension(), 2);
         assert_eq!(w.half_dimension(), 1);
         let m = w.matrix();
@@ -169,7 +216,7 @@ mod tests {
 
     #[test]
     fn test_symplectic_apply() {
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         let u = DVector::from_vec(vec![1.0, 0.0]);
         let v = DVector::from_vec(vec![0.0, 1.0]);
         assert!((w.apply(&u, &v) - 1.0).abs() < 1e-10);
@@ -190,14 +237,14 @@ mod tests {
 
     #[test]
     fn test_isotropic_x_axis_2d() {
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         let basis = vec![DVector::from_vec(vec![1.0, 0.0])];
         assert!(w.is_isotropic(&basis));
     }
 
     #[test]
     fn test_not_isotropic_xy_2d() {
-        let w = SymplecticForm::standard(1);
+        let w = SymplecticForm::standard(1).unwrap();
         let basis = vec![
             DVector::from_vec(vec![1.0, 0.0]),
             DVector::from_vec(vec![0.0, 1.0]),
