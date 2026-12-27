@@ -48,11 +48,24 @@ pub(crate) fn rank(m: DMatrix<f64>) -> Option<usize> {
     Some(sv.iter().filter(|&&x| x > TOL * max).count())
 }
 
-/// Vectors as matrix columns; `None` unless all have length `d`.
+/// The same direction with largest entry 1, so that rank and isotropy tests do
+/// not depend on how long a basis vector is. A zero vector is returned as is.
+fn unit(v: &DVector<f64>) -> DVector<f64> {
+    let max = v.amax();
+    if max > 0.0 && max.is_finite() {
+        v / max
+    } else {
+        v.clone()
+    }
+}
+
+/// Vectors as matrix columns, each scaled by `unit`; `None` unless all have
+/// length `d`.
 pub(crate) fn columns(d: usize, basis: &[DVector<f64>]) -> Option<DMatrix<f64>> {
     if basis.iter().any(|v| v.len() != d) {
         return None;
     }
+    let basis: Vec<DVector<f64>> = basis.iter().map(unit).collect();
     Some(DMatrix::from_fn(d, basis.len(), |i, j| basis[j][i]))
 }
 
@@ -128,6 +141,7 @@ impl SymplecticForm {
             return false;
         }
         let scale = self.matrix.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
+        let basis: Vec<DVector<f64>> = basis.iter().map(unit).collect();
         (0..basis.len()).all(|i| {
             (i..basis.len()).all(|j| {
                 let tol = TOL * scale * basis[i].norm() * basis[j].norm();

@@ -117,3 +117,18 @@ fn undecided_embeddings_are_not_yes() {
     );
     assert_eq!(ball_into_ball(2, -1.0, 1.0).can_embed, None);
 }
+
+#[test]
+fn the_length_of_a_basis_vector_does_not_change_the_subspace() {
+    let form = SymplecticForm::standard(2).unwrap();
+    let e = |i: usize, s: f64| nalgebra::DVector::from_fn(4, |k, _| if k == i { s } else { 0.0 });
+    let uneven = [e(0, 1e-12), e(1, 1.0)];
+    assert!(form.is_lagrangian_subspace(&uneven));
+    assert_eq!(form.symplectic_complement(&uneven).unwrap().len(), 2);
+    assert_eq!(
+        lagrangian_intersection_dimension(&form, &uneven, &[e(0, 1.0), e(1, 1e-12)]),
+        Some(2)
+    );
+    // q1 and p1 do not commute however short they are.
+    assert!(!form.is_isotropic(&[e(0, 1e-200), e(2, 1e-200)]));
+}

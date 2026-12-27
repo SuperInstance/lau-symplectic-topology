@@ -5,6 +5,7 @@
 - Gromov widths of ellipsoids and polydisks use radius squared; Ekeland-Hofer capacities of ellipsoids are computed from the sorted multiples.
 - `s1_rotation` has weight 1. `symplectic_complement`, `lagrangian_angle` and reductions no longer panic.
 - Dependent vectors are not Lagrangian; NaN matrices and non-chain complexes are refused.
+- Subspace tests no longer depend on the length of the basis vectors.
 - Embedding results are `Some(true)`, `Some(false)` or `None` (not decided); necessary conditions no longer count as "yes".
 - `find_fixed_points` searches for points with zero gradient.
 - Invalid or oversized input gives `None`, `false` or NaN; many constructors now return `Option`.
