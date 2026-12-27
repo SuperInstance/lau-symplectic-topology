@@ -1,13 +1,13 @@
 //! Moment maps and Hamiltonian group actions.
+//!
+//! A moment map μ: M → g* for a Hamiltonian G-action on (M, ω).
+//! Properties:
+//! 1. dμ^ξ = ι_{X_ξ} ω for all ξ ∈ g (where X_ξ is the infinitesimal generator)
+//! 2. μ is G-equivariant: μ(g·x) = Ad*_g(μ(x))
+//! 3. Components μ_ξ = ⟨μ, ξ⟩ satisfy {μ_ξ, μ_η} = μ_{[ξ,η]} (moment map condition)
 
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-
-/// A moment map μ: M → g* for a Hamiltonian G-action on (M, ω).
-/// Properties:
-/// 1. dμ^ξ = ι_{X_ξ} ω for all ξ ∈ g (where X_ξ is the infinitesimal generator)
-/// 2. μ is G-equivariant: μ(g·x) = Ad*_g(μ(x))
-/// 3. Components μ_ξ = ⟨μ, ξ⟩ satisfy {μ_ξ, μ_η} = μ_{[ξ,η]} (moment map condition)
 
 /// A moment map for a torus action on R^{2n}.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,14 +58,14 @@ impl MomentMap {
     pub fn evaluate(&self, point: &DVector<f64>) -> DVector<f64> {
         let n = self.ambient_dim / 2;
         let mut result = vec![0.0; self.group_dim];
-        for j in 0..self.group_dim {
+        for (j, result_val) in result.iter_mut().enumerate().take(self.group_dim) {
             for i in 0..n {
                 let w = if j < self.coefficients.len() && i < self.coefficients[j].len() {
                     self.coefficients[j][i]
                 } else {
                     1.0 // default: unit weight for diagonal action
                 };
-                result[j] += w * (point[2 * i] * point[2 * i] + point[2 * i + 1] * point[2 * i + 1]) / 2.0;
+                *result_val += w * (point[2 * i] * point[2 * i] + point[2 * i + 1] * point[2 * i + 1]) / 2.0;
             }
         }
         DVector::from_vec(result)
@@ -102,7 +102,7 @@ pub struct MomentPolytope {
 impl MomentPolytope {
     /// Compute the moment polytope for a diagonal torus action.
     /// For T^k acting on C^n with weights, the polytope is determined by the weights.
-    pub fn from_weights(n: usize, k: usize, weights: &[Vec<f64>]) -> Self {
+    pub fn from_weights(_n: usize, k: usize, _weights: &[Vec<f64>]) -> Self {
         // Simplified: return origin as vertex (full computation requires toric geometry)
         let vertices = vec![DVector::zeros(k)];
         Self { vertices, dimension: k }

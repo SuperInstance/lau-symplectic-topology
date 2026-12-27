@@ -1,13 +1,12 @@
 //! Symplectic reduction (Marsden-Weinstein quotient).
+//!
+//! Symplectic reduction (Marsden-Weinstein theorem):
+//! Given a Hamiltonian G-action on (M, ω) with moment map μ: M → g*,
+//! if a ∈ g* is a regular value and G acts freely on μ⁻¹(a),
+//! then M_a = μ⁻¹(a)/G is a symplectic manifold of dimension dim(M) - 2·dim(G).
 
 use crate::symplectic_form::SymplecticForm;
-use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-
-/// Symplectic reduction (Marsden-Weinstein theorem):
-/// Given a Hamiltonian G-action on (M, ω) with moment map μ: M → g*,
-/// if a ∈ g* is a regular value and G acts freely on μ⁻¹(a),
-/// then M_a = μ⁻¹(a)/G is a symplectic manifold of dimension dim(M) - 2·dim(G).
 
 /// Result of a symplectic reduction computation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +35,7 @@ pub fn marsden_weinstein_reduce(
         group_dim,
         reduced_dim: reduced,
         description: description.to_string(),
-        valid: reduced > 0 && reduced % 2 == 0,
+        valid: reduced > 0 && reduced.is_multiple_of(2),
     }
 }
 
@@ -59,7 +58,7 @@ pub fn reduce_to_coadjoint_orbit(n: usize, k: usize) -> ReductionResult {
     ReductionResult {
         original_dim: 2 * n * n,
         group_dim: n * n,
-        reduced_dim: 2 * n * n - 2 * n * n,
+        reduced_dim: 0,
         description: format!("Coadjoint orbit of U({}) at level {}", n, k),
         valid: false, // simplified; actual dim depends on orbit
     }
@@ -74,7 +73,7 @@ pub fn reduce_torus_action(total_dim: usize, torus_dim: usize) -> ReductionResul
 /// The dimension of the reduced space should be dim(M) - 2·dim(G).
 pub fn verify_reduction_dimension(m_dim: usize, g_dim: usize) -> bool {
     let r = m_dim - 2 * g_dim;
-    r > 0 && r % 2 == 0
+    r > 0 && r.is_multiple_of(2)
 }
 
 /// Perform reduction on a symplectic form at a specific level set.
@@ -84,7 +83,7 @@ pub fn reduce_symplectic_form(
     moment_map_rank: usize,
 ) -> Option<SymplecticForm> {
     let reduced_dim = form.dimension() - 2 * moment_map_rank;
-    if reduced_dim == 0 || reduced_dim % 2 != 0 {
+    if reduced_dim == 0 || !reduced_dim.is_multiple_of(2) {
         return None;
     }
     Some(SymplecticForm::standard(reduced_dim / 2))

@@ -18,7 +18,7 @@ impl SymplecticForm {
     /// Returns None if the matrix is not square with even dimension or is degenerate.
     pub fn new(matrix: DMatrix<f64>) -> Option<Self> {
         let n = matrix.nrows();
-        if n != matrix.ncols() || n % 2 != 0 || n == 0 {
+        if n != matrix.ncols() || !n.is_multiple_of(2) || n == 0 {
             return None;
         }
         // Check skew-symmetry: ω^T = -ω
