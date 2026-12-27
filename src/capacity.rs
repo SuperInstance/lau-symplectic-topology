@@ -1,4 +1,10 @@
-//! Symplectic capacities: Ekeland-Hofer, Gromov width.
+//! Closed-form symplectic capacities of balls, cylinders, ellipsoids and
+//! polydisks.
+//!
+//! **Size convention (radii).** `B²ⁿ(r) = {|z| ≤ r}`, `Z²ⁿ(r) = {|z₁| ≤ r}`,
+//! ellipsoid `E(r₁,…,rₙ) = {Σ |zᵢ|²/rᵢ² ≤ 1}`, polydisk
+//! `P(r₁,…,rₙ) = Π {|zᵢ| ≤ rᵢ}`, all in `Cⁿ = R²ⁿ`. Capacities are areas:
+//! `c(B(r)) = c(Z(r)) = πr²`.
 
 use crate::SymplecticForm;
 use nalgebra::DVector;
@@ -29,66 +35,126 @@ pub enum CapacityKind {
 }
 
 impl SymplecticCapacity {
-    /// Gromov width of a 2n-dimensional ball of radius r: π r².
+    /// Gromov width of `B²ⁿ(r)`: `πr²` (independent of `n`).
     pub fn ball_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
-        Self { value: std::f64::consts::PI * r * r, kind: CapacityKind::GromovWidth }
+        Self {
+            value: std::f64::consts::PI * r * r,
+            kind: CapacityKind::GromovWidth,
+        }
     }
 
-    /// Gromov width of a symplectic cylinder Z(r) = B²(r) × R^{2n-2}: π r².
+    /// Gromov width of `Z²ⁿ(r) = B²(r) × R²ⁿ⁻²`: `πr²` (Gromov
+    /// non-squeezing).
     pub fn cylinder_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
-        Self { value: std::f64::consts::PI * r * r, kind: CapacityKind::GromovWidth }
+        Self {
+            value: std::f64::consts::PI * r * r,
+            kind: CapacityKind::GromovWidth,
+        }
     }
 
-    /// Ekeland-Hofer capacity for a ball: π r².
+    /// First Ekeland–Hofer capacity of `B(r)`: `πr²`.
     pub fn ball_ekeland_hofer(r: f64) -> Self {
-        Self { value: std::f64::consts::PI * r * r, kind: CapacityKind::EkelandHofer }
+        Self {
+            value: std::f64::consts::PI * r * r,
+            kind: CapacityKind::EkelandHofer,
+        }
     }
 
-    /// Ekeland-Hofer capacity for a cylinder: π r².
+    /// First Ekeland–Hofer capacity of `Z(r)`: `πr²`.
     pub fn cylinder_ekeland_hofer(r: f64) -> Self {
-        Self { value: std::f64::consts::PI * r * r, kind: CapacityKind:: EkelandHofer }
+        Self {
+            value: std::f64::consts::PI * r * r,
+            kind: CapacityKind::EkelandHofer,
+        }
     }
 
-    /// Hofer-Zehnder capacity for a ball: π r².
+    /// Hofer–Zehnder capacity of `B(r)`: `πr²`.
     pub fn ball_hofer_zehnder(r: f64) -> Self {
-        Self { value: std::f64::consts::PI * r * r, kind: CapacityKind::HoferZehnder }
+        Self {
+            value: std::f64::consts::PI * r * r,
+            kind: CapacityKind::HoferZehnder,
+        }
     }
 
-    /// Capacity of an ellipsoid E(a₁,...,aₙ) = { Σ x_i²/aᵢ ≤ 1 }
-    /// The Ekeland-Hofer capacity c_k(E) = k · min(a₁,...,aₙ) for k-th capacity.
+    /// k-th Ekeland–Hofer capacity of `E(r₁,…,rₙ)` (radii): the k-th
+    /// smallest element, counted with multiplicity, of
+    /// `{ m·πrᵢ² : m = 1, 2, …; i = 1..n }`.
+    ///
+    /// E.g. radii `(1, √2)`: areas `π, 2π`; the sequence is
+    /// `π, 2π, 2π, 3π, 4π, 4π, …`. Earlier releases returned `k·π·min(rᵢ)`
+    /// (wrong for `k ≥ 2` whenever another axis is smaller than `k·min`,
+    /// and not squared). `k = 0` → 0; empty `semi_axes` → `+∞`.
     pub fn ellipsoid_ekeland_hofer(semi_axes: &[f64], k: usize) -> Self {
-        let min_a = semi_axes.iter().cloned().fold(f64::INFINITY, f64::min);
-        Self { value: (k as f64) * min_a * std::f64::consts::PI, kind: CapacityKind::EkelandHofer }
+        let pi = std::f64::consts::PI;
+        let value = if k == 0 {
+            0.0
+        } else if semi_axes.is_empty() {
+            f64::INFINITY
+        } else {
+            let mut vals: Vec<f64> = semi_axes
+                .iter()
+                .flat_map(|r| (1..=k).map(move |m| m as f64 * pi * r * r))
+                .collect();
+            vals.sort_by(f64::total_cmp);
+            vals[k - 1]
+        };
+        Self {
+            value,
+            kind: CapacityKind::EkelandHofer,
+        }
     }
 
-    /// Gromov width of an ellipsoid: π · min(a₁,...,aₙ).
+    /// Gromov width of `E(r₁,…,rₙ)` (radii): `π·min rᵢ²`. Earlier releases
+    /// returned `π·min rᵢ` (unsquared). Empty → `+∞`.
     pub fn ellipsoid_gromov_width(semi_axes: &[f64]) -> Self {
-        let min_a = semi_axes.iter().cloned().fold(f64::INFINITY, f64::min);
-        Self { value: std::f64::consts::PI * min_a, kind: CapacityKind::GromovWidth }
+        let min_r = semi_axes.iter().cloned().fold(f64::INFINITY, f64::min);
+        Self {
+            value: std::f64::consts::PI * min_r * min_r,
+            kind: CapacityKind::GromovWidth,
+        }
     }
 
-    /// Check monotonicity property: if c₁ embeds into c₂, capacity must not decrease.
-    pub fn check_monotonicity(c_source: &SymplecticCapacity, c_target: &SymplecticCapacity) -> bool {
+    /// `c_source ≤ c_target + 1e-10` — the inequality monotonicity requires
+    /// when the source embeds in the target. Compares two numbers only.
+    pub fn check_monotonicity(
+        c_source: &SymplecticCapacity,
+        c_target: &SymplecticCapacity,
+    ) -> bool {
         c_source.value <= c_target.value + 1e-10
     }
 
-    /// Check conformality: c(M, λω) = |λ| c(M, ω).
+    /// Returns `|λ|·c` — the value conformality predicts for `(M, λω)`.
     pub fn check_conformality(capacity: &SymplecticCapacity, lambda: f64) -> f64 {
         lambda.abs() * capacity.value
     }
 
-    /// Compute capacity for a polydisk P(a₁,...,aₙ) = B²(a₁) × ... × B²(aₙ).
-    /// Gromov width = π · min(a₁,...,aₙ).
+    /// Gromov width of `P(r₁,…,rₙ)` (radii): `π·min rᵢ²`. Earlier releases
+    /// returned `π·min rᵢ` (unsquared). Empty → `+∞`.
     pub fn polydisk_gromov_width(radii: &[f64]) -> Self {
         let min_r = radii.iter().cloned().fold(f64::INFINITY, f64::min);
-        Self { value: std::f64::consts::PI * min_r, kind: CapacityKind::GromovWidth }
+        Self {
+            value: std::f64::consts::PI * min_r * min_r,
+            kind: CapacityKind::GromovWidth,
+        }
     }
 }
 
-/// Capacity computation for a general domain via Monte Carlo / grid methods.
-pub fn compute_gromov_width_grid<F>(form: &SymplecticForm, contains_point: &F, grid_res: usize) -> f64
+/// **Heuristic, not the Gromov width.** Largest `πr²`, `r² ∈ {1/g, 2/g,
+/// …, 1}` (`g = grid_res`), such that `2g` equally spaced points of the
+/// circle of radius `r` in the `(x₀, x₁)` coordinate plane all satisfy
+/// `contains_point`. Only one 2-plane is probed, so the result is an upper
+/// bound on the largest centred round ball, capped at `π`. Returns 0.0 if
+/// even `r² = 1/g` fails.
+///
+/// # Panics
+/// If `form.dimension() < 2` (impossible for a validated form).
+pub fn compute_gromov_width_grid<F>(
+    form: &SymplecticForm,
+    contains_point: &F,
+    grid_res: usize,
+) -> f64
 where
     F: Fn(&DVector<f64>) -> bool,
 {
@@ -172,8 +238,9 @@ mod tests {
 
     #[test]
     fn test_ellipsoid_gromov_width() {
+        // radii (2, 3): width π·2² = 4π (earlier releases expected 2π)
         let c = SymplecticCapacity::ellipsoid_gromov_width(&[2.0, 3.0]);
-        assert!((c.value - 2.0 * std::f64::consts::PI).abs() < 1e-10);
+        assert!((c.value - 4.0 * std::f64::consts::PI).abs() < 1e-10);
     }
 
     #[test]

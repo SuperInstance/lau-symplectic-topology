@@ -3,15 +3,20 @@
 //! Arnold's conjecture: A Hamiltonian symplectomorphism on a compact symplectic manifold M
 //! has at least as many fixed points as a function on M with the minimum number of critical points.
 //!
-//! Forms:
-//! - Weak: #Fix(φ) ≥ dim H*(M; Q) (sum of Betti numbers)
-//! - Strong: #Fix(φ) ≥ #Crit(f) for any Morse function f on M
-//! - Homological: inspired Floer homology
+//! Status (for closed symplectic `M` and **non-degenerate** Hamiltonian
+//! diffeomorphisms `φ`): the homological bound `#Fix(φ) ≥ Σ bᵢ(M)` is a
+//! theorem (Floer 1989 for monotone `M`; Fukaya–Ono, Liu–Tian 1998 in
+//! general, rational coefficients). The "strong" bound by the minimal
+//! number of Morse critical points is open in general; for the three
+//! families here the two bounds coincide. For degenerate `φ` the known
+//! bound is cup-length + 1 (Conley–Zehnder for tori: `2n + 1` on `T²ⁿ`;
+//! Fortune–Weinstein: `n + 1` on `CPⁿ`), which this module does not
+//! report.
 
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 
-/// Betti numbers for common manifolds.
+/// Betti numbers `b₀, …, b₂ₙ` of `CPⁿ`: 1 in even degrees, 0 in odd.
 pub fn betti_numbers_cp_n(n: usize) -> Vec<usize> {
     // CP^n has Betti numbers 1, 0, 1, 0, ..., 1 in even dimensions 0,2,...,2n
     let mut betti = vec![0; 2 * n + 1];
@@ -21,6 +26,7 @@ pub fn betti_numbers_cp_n(n: usize) -> Vec<usize> {
     betti
 }
 
+/// Betti numbers of `T²ⁿ`: `bₖ = C(2n, k)`, summing to `2²ⁿ`.
 pub fn betti_numbers_torus(n: usize) -> Vec<usize> {
     // T^{2n} has Betti numbers = binomial coefficients C(2n, k)
     let mut betti = vec![0usize; 2 * n + 1];
@@ -30,8 +36,13 @@ pub fn betti_numbers_torus(n: usize) -> Vec<usize> {
     betti
 }
 
+/// Betti numbers of `S²ⁿ`: `b₀ = b₂ₙ = 1`, others 0; `S⁰` gives `[2]`
+/// (two points; earlier releases returned `[1]`). Note `S²ⁿ` carries a
+/// symplectic form only for `n = 1`.
 pub fn betti_numbers_sphere(n: usize) -> Vec<usize> {
-    // S^{2n}: Betti numbers 1, 0, ..., 0, 1
+    if n == 0 {
+        return vec![2];
+    }
     let mut betti = vec![0usize; 2 * n + 1];
     betti[0] = 1;
     betti[2 * n] = 1;
@@ -39,8 +50,12 @@ pub fn betti_numbers_sphere(n: usize) -> Vec<usize> {
 }
 
 fn binomial(n: usize, k: usize) -> usize {
-    if k > n { return 0; }
-    if k == 0 || k == n { return 1; }
+    if k > n {
+        return 0;
+    }
+    if k == 0 || k == n {
+        return 1;
+    }
     let k = k.min(n - k);
     let mut result = 1usize;
     for i in 0..k {
@@ -49,15 +64,16 @@ fn binomial(n: usize, k: usize) -> usize {
     result
 }
 
-/// Sum of Betti numbers (lower bound from weak Arnold conjecture).
+/// `Σ bᵢ` — the homological Arnold bound for non-degenerate `φ`.
 pub fn sum_betti(betti: &[usize]) -> usize {
     betti.iter().sum()
 }
 
-/// Minimum number of critical points of a Morse function on M.
-/// For CP^n: n+1
-/// For S^{2n}: 2
-/// For T^{2n}: 2^{2n}
+/// Minimal number of critical points of a **Morse** function:
+/// `CPⁿ`: `n + 1`; `S²ⁿ`: 2; `T²ⁿ`: `2²ⁿ` (each equals `Σ bᵢ`).
+///
+/// # Panics
+/// `Torus(n)` with `2n ≥ 64` overflows the shift.
 pub fn min_morse_critical_points(manifold: ArnoldManifold) -> usize {
     match manifold {
         ArnoldManifold::CPn(n) => n + 1,
@@ -69,21 +85,31 @@ pub fn min_morse_critical_points(manifold: ArnoldManifold) -> usize {
 /// Types of manifolds for Arnold's conjecture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArnoldManifold {
+    /// `CPⁿ` (real dimension `2n`).
     CPn(usize),
+    /// `S²ⁿ` (symplectic only for `n = 1`).
     Sphere(usize),
+    /// `T²ⁿ`.
     Torus(usize),
 }
 
 /// Result of applying Arnold's conjecture.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArnoldConjectureResult {
+    /// Input manifold.
     pub manifold: ArnoldManifold,
+    /// `Σ bᵢ`.
     pub sum_betti_numbers: usize,
+    /// Minimal Morse critical-point count.
     pub min_morse_criticals: usize,
+    /// Lower bound on `#Fix(φ)` for **non-degenerate** Hamiltonian `φ`
+    /// (equals both numbers above for these families). Not a bound for
+    /// degenerate `φ`, and meaningless for `Sphere(n)`, `n ≥ 2`.
     pub guaranteed_fixed_points: usize,
 }
 
-/// Apply Arnold's conjecture (strong form) to a manifold.
+/// Betti sum, Morse count, and the non-degenerate fixed-point bound for
+/// one of the three families.
 pub fn arnold_conjecture(manifold: ArnoldManifold) -> ArnoldConjectureResult {
     let betti = match manifold {
         ArnoldManifold::CPn(n) => betti_numbers_cp_n(n),
@@ -104,8 +130,12 @@ pub fn arnold_conjecture(manifold: ArnoldManifold) -> ArnoldConjectureResult {
 /// We represent it as a function pointer for evaluation.
 pub type HamiltonianFn = fn(&DVector<f64>) -> f64;
 
-/// Find fixed points of a Hamiltonian symplectomorphism via iteration.
-/// This is a simplified numerical approach for educational purposes.
+/// **Heuristic, teaching toy.** Flows each initial point for `iterations`
+/// explicit-Euler steps of `ẋ = J∇H` (block convention, `J = [[0, I],
+/// [−I, 0]]`, forward-difference gradient) and keeps the endpoint if
+/// `|∇H| < 0.1` there. This finds near-critical points of `H` (which are
+/// fixed points of every time-t map), not general fixed points of the
+/// time-1 map. Explicit Euler is not symplectic and spirals outward.
 pub fn find_fixed_points(
     h: HamiltonianFn,
     initial_points: &[DVector<f64>],

@@ -1,4 +1,8 @@
-//! Floer homology basics: Morse theory on loop spaces.
+//! Finite chain complexes over `Z/2` with Floer-style vocabulary.
+//!
+//! The crate does **not** solve Floer's equation: generators and
+//! "trajectories" are supplied by the caller, and homology is linear
+//! algebra over `Z/2` on that data.
 //!
 //! Floer homology is an infinite-dimensional analog of Morse homology
 //! applied to the action functional on the loop space of a symplectic manifold.
@@ -39,8 +43,9 @@ pub struct FloerComplex {
     pub generators: Vec<FloerCriticalPoint>,
     /// Trajectories (differential)
     pub trajectories: Vec<FloerTrajectory>,
-    /// Grading range
+    /// Smallest grading among generators (0 if none).
     pub min_index: i32,
+    /// Largest grading among generators (0 if none).
     pub max_index: i32,
 }
 
@@ -64,11 +69,18 @@ impl FloerComplex {
         if idx == 0 || cz_index > self.max_index {
             self.max_index = cz_index;
         }
-        self.generators.push(FloerCriticalPoint { position, action, cz_index });
+        self.generators.push(FloerCriticalPoint {
+            position,
+            action,
+            cz_index,
+        });
         idx
     }
 
-    /// Add a Floer trajectory (differential).
+    /// Record a trajectory `from → to`. Only pairs with
+    /// `cz(to) = cz(from) − 1` enter [`Self::boundary_matrix`]; others are
+    /// stored but ignored. `energy` is stored, never used. Indices are not
+    /// validated.
     pub fn add_trajectory(&mut self, from: usize, to: usize, energy: f64) {
         self.trajectories.push(FloerTrajectory {
             from_index: from,
@@ -77,15 +89,20 @@ impl FloerComplex {
         });
     }
 
-    /// Compute the boundary operator ∂: CF_k → CF_{k-1}.
-    /// Returns a matrix representing ∂ over Z/2.
+    /// `∂_k: CF_k → CF_{k−1}` over `Z/2`, as rows = degree-`k`
+    /// generators, columns = degree-`k−1` generators (insertion order); entry
+    /// = number of recorded trajectories mod 2.
     pub fn boundary_matrix(&self, k: i32) -> Vec<Vec<u8>> {
-        let source: Vec<usize> = self.generators.iter()
+        let source: Vec<usize> = self
+            .generators
+            .iter()
             .enumerate()
             .filter(|(_, g)| g.cz_index == k)
             .map(|(i, _)| i)
             .collect();
-        let target: Vec<usize> = self.generators.iter()
+        let target: Vec<usize> = self
+            .generators
+            .iter()
             .enumerate()
             .filter(|(_, g)| g.cz_index == k - 1)
             .map(|(i, _)| i)
@@ -105,7 +122,9 @@ impl FloerComplex {
 
     /// Compute the rank of the boundary matrix over Z/2.
     fn rank_z2(matrix: &[Vec<u8>]) -> usize {
-        if matrix.is_empty() { return 0; }
+        if matrix.is_empty() {
+            return 0;
+        }
         let m = matrix.len();
         let n = matrix[0].len();
         let mut mat: Vec<Vec<u8>> = matrix.to_vec();
@@ -131,19 +150,45 @@ impl FloerComplex {
         rank
     }
 
-    /// Compute Floer homology HF_k over Z/2.
-    /// HF_k = ker(∂_k) / im(∂_{k+1}).
-    pub fn compute_homology(&self, k: i32) -> usize {
-        let k_dim = self.generators.iter().filter(|g| g.cz_index == k).count();
+    /// `true` iff `∂_k ∘ ∂_{k+1} = 0` over `Z/2` (the composite
+    /// `CF_{k+1} → CF_{k−1}` vanishes).
+    pub fn is_chain_complex_at(&self, k: i32) -> bool {
         let d_k = self.boundary_matrix(k);
         let d_k1 = self.boundary_matrix(k + 1);
-        let rank_dk = Self::rank_z2(&d_k);
-        let rank_dk1 = Self::rank_z2(&d_k1);
-        // dim(HF_k) = dim(CF_k) - rank(∂_k) - rank(∂_{k+1})
-        k_dim - rank_dk - rank_dk1
+        let mid = d_k.len();
+        let cols = d_k.first().map_or(0, |r| r.len());
+        d_k1.iter().all(|row| {
+            (0..cols).all(|c| {
+                (0..mid)
+                    .map(|m| row.get(m).copied().unwrap_or(0) & d_k[m][c])
+                    .fold(0u8, |a, b| a ^ b)
+                    == 0
+            })
+        })
     }
 
-    /// Total rank of Floer homology.
+    /// `dim HF_k = dim CF_k − rank ∂_k − rank ∂_{k+1}` over `Z/2`, or `None`
+    /// if `∂_k ∘ ∂_{k+1} ≠ 0` (the data is not a chain complex and the
+    /// formula is meaningless).
+    pub fn try_compute_homology(&self, k: i32) -> Option<usize> {
+        if !self.is_chain_complex_at(k) {
+            return None;
+        }
+        Some(self.compute_homology(k))
+    }
+
+    /// `dim HF_k` by the rank formula, **saturating at 0**. Correct when
+    /// `∂² = 0` at `k`; otherwise meaningless — use
+    /// [`Self::try_compute_homology`]. (Earlier releases subtracted
+    /// unchecked and panicked with overflow for `∂² ≠ 0`.)
+    pub fn compute_homology(&self, k: i32) -> usize {
+        let k_dim = self.generators.iter().filter(|g| g.cz_index == k).count();
+        let rank_dk = Self::rank_z2(&self.boundary_matrix(k));
+        let rank_dk1 = Self::rank_z2(&self.boundary_matrix(k + 1));
+        k_dim.saturating_sub(rank_dk).saturating_sub(rank_dk1)
+    }
+
+    /// `Σ_k compute_homology(k)` over `min_index..=max_index`.
     pub fn total_rank(&self) -> usize {
         let mut total = 0;
         for k in self.min_index..=self.max_index {
@@ -159,13 +204,16 @@ impl Default for FloerComplex {
     }
 }
 
-/// Conley-Zehnder index for a periodic orbit.
-/// For the standard harmonic oscillator at level n: CZ = 2n.
+/// Toy grading `2·level` used by [`harmonic_oscillator_complex`]. Not a
+/// computed Conley–Zehnder index (which depends on the linearised flow).
 pub fn conley_zehnder_index(harmonic_level: usize) -> i32 {
     2 * harmonic_level as i32
 }
 
-/// Build a Floer complex for the harmonic oscillator H = Σ ω_i(|z_i|²/2).
+/// **Toy complex:** `n_modes` generators at each grading `0, 2, …,
+/// 2·max_level`, all at position 0 with action `level + 1`, no
+/// trajectories. All gradings are even, so `∂ = 0` and
+/// `total_rank = n_modes · (max_level + 1)`.
 pub fn harmonic_oscillator_complex(n_modes: usize, max_level: usize) -> FloerComplex {
     let mut complex = FloerComplex::new();
     for level in 0..=max_level {

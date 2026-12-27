@@ -49,7 +49,7 @@ checksum = "8fb167719045debebe9f532320accc7b5c993c5a3b813f5696a11d5ca7bdc57b"
 
 [[package]]
 name = "lau-symplectic-topology"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nalgebra",
  "serde",

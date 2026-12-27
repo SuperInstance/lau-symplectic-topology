@@ -1,88 +1,101 @@
-//! Symplectic reduction (Marsden-Weinstein quotient).
+//! Marsden–Weinstein reduction as **dimension bookkeeping**.
 //!
-//! Symplectic reduction (Marsden-Weinstein theorem):
-//! Given a Hamiltonian G-action on (M, ω) with moment map μ: M → g*,
-//! if a ∈ g* is a regular value and G acts freely on μ⁻¹(a),
-//! then M_a = μ⁻¹(a)/G is a symplectic manifold of dimension dim(M) - 2·dim(G).
+//! Theorem (Marsden–Weinstein 1974; Meyer 1973): for a Hamiltonian
+//! `G`-action on `(M, ω)` with moment map `μ`, if `a` is a regular value
+//! and `G_a` acts freely and properly on `μ⁻¹(a)`, then
+//! `μ⁻¹(a)/G_a` is symplectic. For `a = 0` (or abelian `G`) its dimension is
+//! `dim M − 2 dim G`. Nothing here checks regularity, freeness, or builds
+//! the quotient; the functions compute that dimension.
 
 use crate::symplectic_form::SymplecticForm;
 use serde::{Deserialize, Serialize};
 
-/// Result of a symplectic reduction computation.
+/// Dimension count for a reduction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReductionResult {
-    /// Original manifold dimension
+    /// `dim M`.
     pub original_dim: usize,
-    /// Group dimension
+    /// `dim G`.
     pub group_dim: usize,
-    /// Reduced manifold dimension
+    /// `dim M − 2 dim G`, or 0 when that is negative.
     pub reduced_dim: usize,
-    /// Name of the reduced space
+    /// Label.
     pub description: String,
-    /// Whether the reduction is valid
+    /// `true` iff `dim M − 2 dim G` is positive and even. (Zero-dimensional
+    /// quotients — points — are reported as not valid by this convention.)
     pub valid: bool,
 }
 
-/// Perform Marsden-Weinstein reduction.
+fn reduced(m: usize, g: usize) -> Option<usize> {
+    m.checked_sub(2 * g)
+}
+
+/// `dim M − 2 dim G` with the validity flag above. Never panics (earlier
+/// releases overflowed when `2 dim G > dim M`).
 pub fn marsden_weinstein_reduce(
     manifold_dim: usize,
     group_dim: usize,
     description: &str,
 ) -> ReductionResult {
-    let reduced = manifold_dim - 2 * group_dim;
+    let r = reduced(manifold_dim, group_dim);
     ReductionResult {
         original_dim: manifold_dim,
         group_dim,
-        reduced_dim: reduced,
+        reduced_dim: r.unwrap_or(0),
         description: description.to_string(),
-        valid: reduced > 0 && reduced.is_multiple_of(2),
+        valid: matches!(r, Some(d) if d > 0 && d.is_multiple_of(2)),
     }
 }
 
-/// Classical example: reduce T*S¹ action on R^{2n} → CP^{n-1}.
-/// T*S¹ acts on R^{2n} ≅ C^n by multiplication by e^{it}.
-/// μ(z) = |z|²/2. μ⁻¹(r²/2)/S¹ = CP^{n-1}.
+/// `Cⁿ // S¹ = CPⁿ⁻¹`: the diagonal circle action, `μ(z) = |z|²/2`,
+/// reduced at a positive level. Dimension `2n − 2`; valid for `n ≥ 2`.
+/// `n = 0` returns `valid = false` (earlier releases overflowed).
 pub fn reduce_to_cp_n(n: usize) -> ReductionResult {
     ReductionResult {
         original_dim: 2 * n,
         group_dim: 1,
-        reduced_dim: 2 * n - 2,
-        description: format!("CP^{} (from S^1 action on R^{})", n - 1, 2 * n),
+        reduced_dim: (2 * n).saturating_sub(2),
+        description: format!(
+            "CP^{} (from S^1 action on R^{})",
+            n.saturating_sub(1),
+            2 * n
+        ),
         valid: n > 1,
     }
 }
 
-/// Classical example: coadjoint orbit reduction.
-/// Reduce R^{4n} by U(n) action to get CP^n.
+/// **Placeholder:** always `reduced_dim = 0`, `valid = false`; the
+/// arguments only fill the label and the fields `2n²`, `n²`.
+#[deprecated(since = "0.1.1", note = "placeholder: computes nothing")]
 pub fn reduce_to_coadjoint_orbit(n: usize, k: usize) -> ReductionResult {
     ReductionResult {
         original_dim: 2 * n * n,
         group_dim: n * n,
         reduced_dim: 0,
         description: format!("Coadjoint orbit of U({}) at level {}", n, k),
-        valid: false, // simplified; actual dim depends on orbit
+        valid: false,
     }
 }
 
-/// Reduction of T² action on T*T²: reducing by first S¹ gives T*S¹.
+/// [`marsden_weinstein_reduce`] with a fixed label.
 pub fn reduce_torus_action(total_dim: usize, torus_dim: usize) -> ReductionResult {
     marsden_weinstein_reduce(total_dim, torus_dim, "Reduced torus action")
 }
 
-/// Guillemin-Sternberg "quantization commutes with reduction" check.
-/// The dimension of the reduced space should be dim(M) - 2·dim(G).
+/// `true` iff `m_dim − 2 g_dim` is positive and even (dimension count only;
+/// unrelated to "quantization commutes with reduction"). Never panics.
 pub fn verify_reduction_dimension(m_dim: usize, g_dim: usize) -> bool {
-    let r = m_dim - 2 * g_dim;
-    r > 0 && r.is_multiple_of(2)
+    matches!(reduced(m_dim, g_dim), Some(d) if d > 0 && d.is_multiple_of(2))
 }
 
-/// Perform reduction on a symplectic form at a specific level set.
-/// Returns the reduced symplectic form (simplified: just tracks dimension).
+/// The **standard** form `ω₀` on `R^{dim − 2·rank}`, or `None` if that
+/// dimension is negative, zero or odd. The input form's matrix is not
+/// used: this is dimension bookkeeping, not a computed reduced form.
 pub fn reduce_symplectic_form(
     form: &SymplecticForm,
     moment_map_rank: usize,
 ) -> Option<SymplecticForm> {
-    let reduced_dim = form.dimension() - 2 * moment_map_rank;
+    let reduced_dim = reduced(form.dimension(), moment_map_rank)?;
     if reduced_dim == 0 || !reduced_dim.is_multiple_of(2) {
         return None;
     }

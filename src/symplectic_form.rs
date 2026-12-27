@@ -3,8 +3,11 @@
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
-/// A symplectic form represented as a 2n×2n skew-symmetric matrix ω.
-/// Must be non-degenerate: det(ω) ≠ 0.
+/// A linear symplectic form on `R²ⁿ`, stored as its `2n × 2n` matrix `Ω`
+/// with `ω(u, v) = uᵀ Ω v`. Skew-symmetric and non-degenerate.
+///
+/// Coordinate convention of [`SymplecticForm::standard`]: **block** form
+/// `(x₁, …, xₙ, y₁, …, yₙ)`, `Ω = [[0, I], [−I, 0]]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymplecticForm {
     /// The 2n × 2n matrix representation of ω
@@ -14,8 +17,12 @@ pub struct SymplecticForm {
 }
 
 impl SymplecticForm {
-    /// Create a symplectic form from a skew-symmetric matrix.
-    /// Returns None if the matrix is not square with even dimension or is degenerate.
+    /// Validate a matrix as a symplectic form.
+    ///
+    /// Returns `None` if it is not square, has odd or zero size, has an
+    /// entry of `Ωᵀ + Ω` with magnitude `> 1e-10`, or `|det Ω| < 1e-10`
+    /// (an absolute threshold: a valid form scaled by `1e-3` in dimension
+    /// 4 has `|det| = 1e-12` and is rejected).
     pub fn new(matrix: DMatrix<f64>) -> Option<Self> {
         let n = matrix.nrows();
         if n != matrix.ncols() || !n.is_multiple_of(2) || n == 0 {
@@ -30,7 +37,10 @@ impl SymplecticForm {
         if matrix.determinant().abs() < 1e-10 {
             return None;
         }
-        Some(Self { matrix, dimension: n })
+        Some(Self {
+            matrix,
+            dimension: n,
+        })
     }
 
     /// The standard symplectic form ω₀ on R^{2n}:
@@ -42,7 +52,10 @@ impl SymplecticForm {
             m[(i, n + i)] = 1.0;
             m[(n + i, i)] = -1.0;
         }
-        Self { matrix: m, dimension: size }
+        Self {
+            matrix: m,
+            dimension: size,
+        }
     }
 
     /// Get the matrix representation.
@@ -60,13 +73,16 @@ impl SymplecticForm {
         self.dimension / 2
     }
 
-    /// Evaluate ω(u, v) for two tangent vectors.
+    /// `ω(u, v) = uᵀ Ω v`.
+    ///
+    /// # Panics
+    /// If `u` or `v` has length `≠ 2n`.
     pub fn apply(&self, u: &DVector<f64>, v: &DVector<f64>) -> f64 {
         u.dot(&(&self.matrix * v))
     }
 
-    /// Check if a linear subspace (given by basis vectors) is isotropic:
-    /// ω restricted to the subspace vanishes.
+    /// `true` iff `|ω(bᵢ, bⱼ)| ≤ 1e-10` for all pairs: `ω` vanishes on the
+    /// span. The empty list is isotropic.
     pub fn is_isotropic(&self, basis: &[DVector<f64>]) -> bool {
         for i in 0..basis.len() {
             for j in i..basis.len() {
@@ -78,38 +94,48 @@ impl SymplecticForm {
         true
     }
 
-    /// Check if a linear subspace is Lagrangian: isotropic and half-dimensional.
+    /// `true` iff exactly `n` vectors are given and they are isotropic.
+    /// Linear independence is **not** checked (n copies of one vector pass).
     pub fn is_lagrangian_subspace(&self, basis: &[DVector<f64>]) -> bool {
         basis.len() == self.half_dimension() && self.is_isotropic(basis)
     }
 
-    /// Compute the symplectic complement of a subspace.
+    /// Orthonormal basis of the symplectic complement
+    /// `W^ω = { v : ω(w, v) = 0 ∀ w ∈ W }` of `W = span(basis)`.
+    ///
+    /// Computed as the null space of the matrix with rows `bᵢᵀ Ω`, from a
+    /// full SVD (rows zero-padded to `2n`); singular values `≤ 1e-10 ·
+    /// max(1, σ_max)` count as zero. `dim W^ω = 2n − dim W`. The empty list
+    /// gives the standard basis. Earlier releases indexed past the thin SVD
+    /// and **panicked whenever `0 < basis.len() < 2n`**.
+    ///
+    /// # Panics
+    /// If a basis vector has length `≠ 2n`.
     pub fn symplectic_complement(&self, basis: &[DVector<f64>]) -> Vec<DVector<f64>> {
-        // The symplectic complement is the kernel of ω restricted to the subspace
-        // For each basis vector b, the complement consists of vectors v with ω(b,v) = 0
         let k = basis.len();
         let d = self.dimension;
         if k == 0 {
-            return (0..d).map(|i| {
-            let mut v = DVector::zeros(d);
-            v[i] = 1.0;
-            v
-        }).collect();
+            return (0..d)
+                .map(|i| {
+                    let mut v = DVector::zeros(d);
+                    v[i] = 1.0;
+                    v
+                })
+                .collect();
         }
-        // Build matrix A where A[j,:] = basis[j]^T * ω
-        let mut a_rows = Vec::new();
-        for b in basis {
-            a_rows.push(b.transpose() * &self.matrix);
+        let rows = k.max(d);
+        let mut a = DMatrix::zeros(rows, d);
+        for (j, b) in basis.iter().enumerate() {
+            let row = b.transpose() * &self.matrix;
+            a.row_mut(j).copy_from(&row);
         }
-        // Stack into a matrix and find null space
-        let a = DMatrix::from_rows(&a_rows);
-        // SVD to find null space
-        let svd = a.svd(true, true);
+        let svd = a.svd(false, true);
+        let smax = svd.singular_values.iter().cloned().fold(0.0, f64::max);
+        let tol = 1e-10 * smax.max(1.0);
         let mut complement = Vec::new();
         if let Some(v_t) = &svd.v_t {
-            for i in 0..d {
-                let singular = svd.singular_values[i];
-                if singular < 1e-10 {
+            for (i, s) in svd.singular_values.iter().enumerate() {
+                if *s <= tol {
                     complement.push(v_t.row(i).transpose());
                 }
             }
@@ -118,7 +144,7 @@ impl SymplecticForm {
     }
 }
 
-/// A symplectic manifold (simplified: represented by its dimension and form).
+/// A label plus a constant (linear) symplectic form: `(R²ⁿ, ω)` only.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymplecticManifold {
     /// Name/label for the manifold
@@ -130,7 +156,10 @@ pub struct SymplecticManifold {
 impl SymplecticManifold {
     /// Create a new symplectic manifold.
     pub fn new(name: impl Into<String>, form: SymplecticForm) -> Self {
-        Self { name: name.into(), form }
+        Self {
+            name: name.into(),
+            form,
+        }
     }
 
     /// Standard (R^{2n}, ω₀).

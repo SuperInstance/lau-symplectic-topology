@@ -1,10 +1,15 @@
 [package]
 name = "lau-symplectic-topology"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Symplectic topology: capacities, Lagrangian submanifolds, moment maps, Floer homology, and symplectic reduction"
 repository = "https://github.com/SuperInstance/lau-symplectic-topology"
+
+keywords = ["symplectic", "topology", "capacities", "lagrangian", "floer"]
+categories = ["mathematics", "science"]
+documentation = "https://docs.rs/lau-symplectic-topology"
+readme = "README.md"
 
 [dependencies]
 nalgebra = { version = "0.35.0", features = ["std", "serde-serialize"] }
