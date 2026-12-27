@@ -5,8 +5,6 @@
 //! position = current state, momentum = tendency/gradient of change.
 
 use crate::capacity::SymplecticCapacity;
-use crate::embedding::{ball_into_ball, ball_into_cylinder, EmbeddingResult};
-use crate::floer::FloerComplex;
 use crate::lagrangian::LagrangianSubmanifold;
 use crate::symplectic_form::SymplecticForm;
 use nalgebra::DVector;

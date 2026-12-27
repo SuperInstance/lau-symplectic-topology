@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// 1. Monotonicity: if (M₁,ω₁) symplectically embeds into (M₂,ω₂), then c(M₁) ≤ c(M₂)
 /// 2. Conformality: c(M, λω) = |λ| c(M, ω)
 /// 3. Normalization: c(B²ⁿ(r)) = c(Z²ⁿ(r)) = π r²
-/// where B²ⁿ(r) is the ball and Z²ⁿ(r) is the cylinder of radius r.
+///    where B²ⁿ(r) is the ball and Z²ⁿ(r) is the cylinder of radius r.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SymplecticCapacity {
     /// The capacity value
@@ -92,7 +92,7 @@ pub fn compute_gromov_width_grid<F>(form: &SymplecticForm, contains_point: &F, g
 where
     F: Fn(&DVector<f64>) -> bool,
 {
-    let n = form.half_dimension();
+    let _n = form.half_dimension();
     let dim = form.dimension();
     let mut max_r_sq = 0.0;
 

@@ -1,6 +1,6 @@
 //! Symplectic embedding problems: when can one symplectic manifold fit inside another?
 
-use crate::capacity::{CapacityKind, SymplecticCapacity};
+use crate::capacity::SymplecticCapacity;
 use serde::{Deserialize, Serialize};
 
 /// Result of a symplectic embedding check.
@@ -35,10 +35,10 @@ pub fn ball_into_ball(n: usize, r1: f64, r2: f64) -> EmbeddingResult {
 
 /// Check if a ball B^{2n}(r) symplectically embeds into cylinder Z^{2n}(R) = B²(R) × R^{2n-2}.
 /// By Gromov's non-squeezing theorem: embedding exists iff r ≤ R.
-pub fn ball_into_cylinder(n: usize, r: f64, R: f64) -> EmbeddingResult {
+pub fn ball_into_cylinder(n: usize, r: f64, r_target: f64) -> EmbeddingResult {
     let c_ball = SymplecticCapacity::ball_gromov_width(n, r);
-    let c_cyl = SymplecticCapacity::cylinder_gromov_width(n, R);
-    let can = r <= R;
+    let c_cyl = SymplecticCapacity::cylinder_gromov_width(n, r_target);
+    let can = r <= r_target;
     EmbeddingResult {
         can_embed: can,
         source_capacity: c_ball.value,
@@ -46,19 +46,19 @@ pub fn ball_into_cylinder(n: usize, r: f64, R: f64) -> EmbeddingResult {
         reason: if can {
             "Ball fits through cylinder (Gromov non-squeezing)".into()
         } else {
-            format!("Gromov non-squeezing: r={} > R={}, impossible", r, R)
+            format!("Gromov non-squeezing: r={} > R={}, impossible", r, r_target)
         },
     }
 }
 
 /// Check if an ellipsoid E(a₁,...,aₙ) symplectically embeds into a ball B(R).
-pub fn ellipsoid_into_ball(semi_axes: &[f64], R: f64) -> EmbeddingResult {
+pub fn ellipsoid_into_ball(semi_axes: &[f64], r_target: f64) -> EmbeddingResult {
     let n = semi_axes.len();
     let c_ell = SymplecticCapacity::ellipsoid_gromov_width(semi_axes);
-    let c_ball = SymplecticCapacity::ball_gromov_width(n, R);
+    let c_ball = SymplecticCapacity::ball_gromov_width(n, r_target);
     let max_axis = semi_axes.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     // Necessary: Gromov width ≤ target capacity. Sufficient: max semi-axis ≤ R.
-    let can = max_axis <= R;
+    let can = max_axis <= r_target;
     EmbeddingResult {
         can_embed: can,
         source_capacity: c_ell.value,
@@ -66,7 +66,7 @@ pub fn ellipsoid_into_ball(semi_axes: &[f64], R: f64) -> EmbeddingResult {
         reason: if can {
             "Ellipsoid fits inside ball".into()
         } else {
-            format!("Largest semi-axis {} > ball radius {}", max_axis, R)
+            format!("Largest semi-axis {} > ball radius {}", max_axis, r_target)
         },
     }
 }
@@ -93,7 +93,7 @@ pub fn polydisk_into_polydisk(a: &[f64], b: &[f64]) -> EmbeddingResult {
 
 /// Gromov's non-squeezing theorem: you cannot symplectically embed B^{2n}(r) into Z^{2n}(R) if r > R,
 /// even though volume-wise there's no obstruction.
-pub fn non_squeezing_theorem(n: usize, ball_radius: f64, cylinder_radius: f64) -> bool {
+pub fn non_squeezing_theorem(_n: usize, ball_radius: f64, cylinder_radius: f64) -> bool {
     ball_radius <= cylinder_radius
 }
 

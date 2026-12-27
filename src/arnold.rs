@@ -1,15 +1,15 @@
 //! Arnold's conjecture on fixed points of Hamiltonian symplectomorphisms.
+//!
+//! Arnold's conjecture: A Hamiltonian symplectomorphism on a compact symplectic manifold M
+//! has at least as many fixed points as a function on M with the minimum number of critical points.
+//!
+//! Forms:
+//! - Weak: #Fix(φ) ≥ dim H*(M; Q) (sum of Betti numbers)
+//! - Strong: #Fix(φ) ≥ #Crit(f) for any Morse function f on M
+//! - Homological: inspired Floer homology
 
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-
-/// Arnold's conjecture: A Hamiltonian symplectomorphism on a compact symplectic manifold M
-/// has at least as many fixed points as a function on M with the minimum number of critical points.
-///
-/// Forms:
-/// - Weak: #Fix(φ) ≥ dim H*(M; Q) (sum of Betti numbers)
-/// - Strong: #Fix(φ) ≥ #Crit(f) for any Morse function f on M
-/// - Homological: inspired Floer homology
 
 /// Betti numbers for common manifolds.
 pub fn betti_numbers_cp_n(n: usize) -> Vec<usize> {
@@ -24,8 +24,8 @@ pub fn betti_numbers_cp_n(n: usize) -> Vec<usize> {
 pub fn betti_numbers_torus(n: usize) -> Vec<usize> {
     // T^{2n} has Betti numbers = binomial coefficients C(2n, k)
     let mut betti = vec![0usize; 2 * n + 1];
-    for k in 0..=2 * n {
-        betti[k] = binomial(2 * n, k);
+    for (k, entry) in betti.iter_mut().enumerate().take(2 * n + 1) {
+        *entry = binomial(2 * n, k);
     }
     betti
 }
@@ -61,7 +61,7 @@ pub fn sum_betti(betti: &[usize]) -> usize {
 pub fn min_morse_critical_points(manifold: ArnoldManifold) -> usize {
     match manifold {
         ArnoldManifold::CPn(n) => n + 1,
-        ArnoldManifold::Sphere(n) => 2,
+        ArnoldManifold::Sphere(_n) => 2,
         ArnoldManifold::Torus(n) => 1 << (2 * n), // 2^{2n}
     }
 }
