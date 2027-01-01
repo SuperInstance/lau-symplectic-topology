@@ -7,6 +7,11 @@ license = "MIT"
 description = "Linear symplectic algebra checks, closed-form capacity and Betti formulas, and small Z/2 chain homology (not a general symplectic topology solver)"
 repository = "https://github.com/SuperInstance/lau-symplectic-topology"
 
+keywords = ["symplectic", "topology", "capacities", "lagrangian", "floer"]
+categories = ["mathematics", "science"]
+documentation = "https://docs.rs/lau-symplectic-topology"
+readme = "README.md"
+
 [dependencies]
 nalgebra = { version = "0.35.0", features = ["std", "serde-serialize"] }
 serde = { version = "1.0.228", features = ["derive"] }

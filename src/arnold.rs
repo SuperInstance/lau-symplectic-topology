@@ -37,7 +37,7 @@ fn binomial(n: usize, k: usize) -> usize {
     (0..k.min(n - k)).fold(1u128, |r, i| r * (n - i) as u128 / (i + 1) as u128) as usize
 }
 
-/// Sum of Betti numbers (lower bound from weak Arnold conjecture).
+/// `Σ bᵢ` — the homological Arnold bound for non-degenerate `φ`.
 pub fn sum_betti(betti: &[usize]) -> usize {
     betti.iter().sum()
 }
@@ -57,17 +57,26 @@ pub fn min_morse_critical_points(manifold: ArnoldManifold) -> Option<usize> {
 /// Types of manifolds for Arnold's conjecture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArnoldManifold {
+    /// `CPⁿ` (real dimension `2n`).
     CPn(usize),
+    /// `S²ⁿ` (symplectic only for `n = 1`).
     Sphere(usize),
+    /// `T²ⁿ`.
     Torus(usize),
 }
 
 /// Result of applying Arnold's conjecture.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArnoldConjectureResult {
+    /// Input manifold.
     pub manifold: ArnoldManifold,
+    /// `Σ bᵢ`.
     pub sum_betti_numbers: usize,
+    /// Minimal Morse critical-point count.
     pub min_morse_criticals: usize,
+    /// Lower bound on `#Fix(φ)` for **non-degenerate** Hamiltonian `φ`
+    /// (equals both numbers above for these families). Not a bound for
+    /// degenerate `φ`, and meaningless for `Sphere(n)`, `n ≥ 2`.
     pub guaranteed_fixed_points: usize,
 }
 

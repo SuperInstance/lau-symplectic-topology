@@ -1,9 +1,17 @@
-//! Symplectic embedding problems: when can one symplectic manifold fit inside another?
+//! Symplectic embedding problems decided by inclusion (sufficient) and
+//! capacity / volume obstructions (necessary).
+//!
+//! **Reading [`EmbeddingResult::can_embed`].** `true` means an embedding
+//! is *certified* (here always by inclusion, or by Gromov non-squeezing for
+//! ball → cylinder). `false` means "not certified"; [`EmbeddingResult::reason`]
+//! then says whether an obstruction *proves* impossibility or the question
+//! is undetermined by these tests. Sizes are radii (see
+//! [`crate::capacity`]).
 
 use crate::capacity::SymplecticCapacity;
 use serde::{Deserialize, Serialize};
 
-/// Result of a symplectic embedding check.
+/// `true` iff every radius is finite and strictly positive.
 fn radii_ok(radii: &[f64]) -> bool {
     !radii.is_empty() && radii.iter().all(|r| r.is_finite() && *r > 0.0)
 }
@@ -17,6 +25,7 @@ fn result(can_embed: Option<bool>, source: f64, target: f64, reason: String) -> 
     }
 }
 
+/// Result of a symplectic embedding check.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddingResult {
     /// Whether the embedding exists
@@ -24,9 +33,12 @@ pub struct EmbeddingResult {
     pub can_embed: Option<bool>,
     /// The Gromov width of the source
     pub source_capacity: f64,
-    /// The capacity of the target
+    /// Gromov width of the target.
     pub target_capacity: f64,
-    /// Reason for the result
+    /// Human-readable justification: `"inclusion"`,
+    /// `"Gromov width obstruction"`, `"volume obstruction"`,
+    /// `"not decided by inclusion, Gromov width or volume"` or
+    /// `"invalid input"`.
     pub reason: String,
 }
 

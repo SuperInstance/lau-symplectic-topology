@@ -3,8 +3,11 @@
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
-/// A symplectic form represented as a 2n×2n skew-symmetric matrix ω.
-/// Must be non-degenerate: det(ω) ≠ 0.
+/// A linear symplectic form on `R²ⁿ`, stored as its `2n × 2n` matrix `Ω`
+/// with `ω(u, v) = uᵀ Ω v`. Skew-symmetric and non-degenerate.
+///
+/// Coordinate convention of [`SymplecticForm::standard`]: **block** form
+/// `(x₁, …, xₙ, y₁, …, yₙ)`, `Ω = [[0, I], [−I, 0]]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(try_from = "RawForm")]
 pub struct SymplecticForm {
@@ -180,7 +183,7 @@ impl SymplecticForm {
     }
 }
 
-/// A symplectic manifold (simplified: represented by its dimension and form).
+/// A label plus a constant (linear) symplectic form: `(R²ⁿ, ω)` only.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymplecticManifold {
     /// Name/label for the manifold

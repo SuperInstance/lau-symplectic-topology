@@ -1,8 +1,8 @@
-//! Agent phase space structure: which agent states are reachable?
-//!
-//! Uses symplectic topology to model the phase space of an AI agent's internal state.
-//! The agent's state is modeled as a point in a symplectic manifold where
-//! position = current state, momentum = tendency/gradient of change.
+//! **Teaching toy:** symplectic vocabulary applied to a vector of agent
+//! state numbers. A state is a point of `(R²ⁿ, ω₀)` (first half
+//! "position", second half "momentum"); "reachable" means inside the
+//! Euclidean ball of radius `energy_bound`. No dynamics of any real agent
+//! are modelled, and none of the outputs is a measured property of one.
 
 use crate::capacity::SymplecticCapacity;
 use crate::lagrangian::LagrangianSubmanifold;
@@ -21,7 +21,9 @@ pub struct AgentState {
 }
 
 impl AgentState {
-    /// Create a new agent state.
+    /// Concatenate `position` and `momentum`. Lengths are not checked; if
+    /// they differ, [`Self::position`]/[`Self::momentum`] split at the
+    /// midpoint and will not return the inputs.
     pub fn new(label: &str, position: &[f64], momentum: &[f64]) -> Self {
         let mut pv = position.to_vec();
         pv.extend_from_slice(momentum);
@@ -74,20 +76,24 @@ impl AgentPhaseSpace {
         })
     }
 
-    /// The symplectic capacity of the reachable region.
+    /// Gromov width `π·energy_bound²` of the reachable ball.
     pub fn reachable_capacity(&self) -> f64 {
         SymplecticCapacity::ball_gromov_width(self.n_dof, self.energy_bound).value
     }
 
-    /// Check if a state is reachable (within energy bound).
+    /// `|state| ≤ energy_bound` (Euclidean norm of the phase vector).
     pub fn is_reachable(&self, state: &AgentState) -> bool {
         let v = DVector::from_vec(state.phase_vector.clone());
         v.len() == self.form.dimension() && v.norm() <= self.energy_bound
     }
 
-    /// Check if the agent can transition from one state to another.
-    /// A transition is possible if both states are reachable and
-    /// a Hamiltonian flow can connect them (simplified: energy constraint).
+    /// `possible` iff both states are reachable. (Inside a ball any two
+    /// points are joined by a compactly supported Hamiltonian flow, so this
+    /// is the right test for the ball model.) Also reports `ω₀(from, to)`
+    /// and the Euclidean distance as `energy_cost` — a label, not an energy.
+    ///
+    /// # Panics
+    /// If a phase vector length differs from `2·n_dof`.
     pub fn can_transition(&self, from: &AgentState, to: &AgentState) -> TransitionResult {
         let from_reach = self.is_reachable(from);
         let to_reach = self.is_reachable(to);
@@ -108,8 +114,9 @@ impl AgentPhaseSpace {
         }
     }
 
-    /// Compute which "modes" the agent can access.
-    /// Modes correspond to the eigenvalues of the linearized Hamiltonian system.
+    /// `n_dof` modes, each with constant `frequency = 1.0` and capacity
+    /// `π·energy_bound²/n_dof` (the ball's width shared equally). Fixed
+    /// values, not computed from any Hamiltonian.
     pub fn accessible_modes(&self) -> Vec<ModeInfo> {
         (0..self.n_dof.min(crate::MAX_HALF_DIM))
             .map(|i| ModeInfo {
@@ -124,7 +131,7 @@ impl AgentPhaseSpace {
             .collect()
     }
 
-    /// Get the Lagrangian submanifolds that represent "consistent agent states."
+    /// Labels for the zero section and a fibre (no computation).
     pub fn consistent_state_manifolds(&self) -> Vec<LagrangianSubmanifold> {
         vec![
             LagrangianSubmanifold::zero_section(self.n_dof),
@@ -136,18 +143,26 @@ impl AgentPhaseSpace {
 /// Result of a transition check.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransitionResult {
+    /// Both endpoints reachable.
     pub possible: bool,
+    /// Source within the bound.
     pub from_reachable: bool,
+    /// Target within the bound.
     pub to_reachable: bool,
+    /// `ω₀(from, to)`.
     pub symplectic_area: f64,
+    /// Euclidean distance `|to − from|`.
     pub energy_cost: f64,
 }
 
 /// Information about an accessible mode.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModeInfo {
+    /// `0..n_dof`.
     pub mode_index: usize,
+    /// Always 1.0.
     pub frequency: f64,
+    /// `π·energy_bound²/n_dof`.
     pub capacity: f64,
 }
 
@@ -174,11 +189,17 @@ pub fn analyze_agent_phase_space(n_dof: usize, energy_bound: f64) -> Option<Agen
 /// Complete analysis of an agent's phase space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentAnalysis {
+    /// Degrees of freedom.
     pub n_dof: usize,
+    /// Ball radius.
     pub energy_bound: f64,
+    /// `π·energy_bound²`.
     pub total_capacity: f64,
+    /// See [`AgentPhaseSpace::accessible_modes`].
     pub accessible_modes: Vec<ModeInfo>,
+    /// Zero section and fibre labels.
     pub lagrangian_structures: Vec<LagrangianSubmanifold>,
+    /// `√(total_capacity/π) = energy_bound`.
     pub max_focus_radius: f64,
 }
 

@@ -1,4 +1,10 @@
-//! Symplectic capacities: Ekeland-Hofer, Gromov width.
+//! Closed-form symplectic capacities of balls, cylinders, ellipsoids and
+//! polydisks.
+//!
+//! **Size convention (radii).** `B²ⁿ(r) = {|z| ≤ r}`, `Z²ⁿ(r) = {|z₁| ≤ r}`,
+//! ellipsoid `E(r₁,…,rₙ) = {Σ |zᵢ|²/rᵢ² ≤ 1}`, polydisk
+//! `P(r₁,…,rₙ) = Π {|zᵢ| ≤ rᵢ}`, all in `Cⁿ = R²ⁿ`. Capacities are areas:
+//! `c(B(r)) = c(Z(r)) = πr²`.
 
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +52,7 @@ fn smallest(radii: &[f64]) -> Option<f64> {
 pub const MAX_EH_INDEX: usize = 100_000;
 
 impl SymplecticCapacity {
-    /// Gromov width of a 2n-dimensional ball of radius r: π r².
+    /// Gromov width of `B²ⁿ(r)`: `πr²` (independent of `n`).
     pub fn ball_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
         Self {
@@ -55,7 +61,8 @@ impl SymplecticCapacity {
         }
     }
 
-    /// Gromov width of a symplectic cylinder Z(r) = B²(r) × R^{2n-2}: π r².
+    /// Gromov width of `Z²ⁿ(r) = B²(r) × R²ⁿ⁻²`: `πr²` (Gromov
+    /// non-squeezing).
     pub fn cylinder_gromov_width(n: usize, r: f64) -> Self {
         let _ = n;
         Self {
@@ -64,7 +71,7 @@ impl SymplecticCapacity {
         }
     }
 
-    /// Ekeland-Hofer capacity for a ball: π r².
+    /// First Ekeland–Hofer capacity of `B(r)`: `πr²`.
     pub fn ball_ekeland_hofer(r: f64) -> Self {
         Self {
             value: disc_area(r),
@@ -72,7 +79,7 @@ impl SymplecticCapacity {
         }
     }
 
-    /// Ekeland-Hofer capacity for a cylinder: π r².
+    /// First Ekeland–Hofer capacity of `Z(r)`: `πr²`.
     pub fn cylinder_ekeland_hofer(r: f64) -> Self {
         Self {
             value: disc_area(r),
@@ -80,7 +87,7 @@ impl SymplecticCapacity {
         }
     }
 
-    /// Hofer-Zehnder capacity for a ball: π r².
+    /// Hofer–Zehnder capacity of `B(r)`: `πr²`.
     pub fn ball_hofer_zehnder(r: f64) -> Self {
         Self {
             value: disc_area(r),
@@ -130,7 +137,7 @@ impl SymplecticCapacity {
         c_source.value <= c_target.value + 1e-10
     }
 
-    /// Check conformality: c(M, λω) = |λ| c(M, ω).
+    /// Returns `|λ|·c` — the value conformality predicts for `(M, λω)`.
     pub fn check_conformality(capacity: &SymplecticCapacity, lambda: f64) -> f64 {
         lambda.abs() * capacity.value
     }

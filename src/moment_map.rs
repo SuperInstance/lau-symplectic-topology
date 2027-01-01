@@ -12,18 +12,20 @@ use serde::{Deserialize, Serialize};
 /// A moment map for a torus action on R^{2n}.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MomentMap {
-    /// The dimension of the group
+    /// Torus rank `k`.
     pub group_dim: usize,
-    /// The ambient manifold dimension 2n
+    /// `2n`.
     pub ambient_dim: usize,
-    /// Linear moment map coefficients: μ(x) = A * x for linear action
+    /// Weight matrix `w` (`k` rows of `n` entries). A row of the wrong
+    /// length makes [`Self::evaluate`] answer `None`.
     pub coefficients: Vec<Vec<f64>>,
     /// Name/description
     pub name: String,
 }
 
 impl MomentMap {
-    /// S¹ action on R² ≅ C by rotation: μ(z) = |z|²/2.
+    /// Rotation of `C`: `μ(z) = |z|²/2`. (Earlier releases stored weight
+    /// 0, so `evaluate` returned 0 everywhere.)
     pub fn s1_rotation() -> Self {
         Self {
             group_dim: 1,
@@ -46,7 +48,7 @@ impl MomentMap {
         })
     }
 
-    /// T^k action on C^n (torus action): μⱼ = Σ (weight_j)_i * |z_i|²/2.
+    /// `Tᵏ` on `Cⁿ` with weight matrix `weights` (`k × n`), unvalidated.
     pub fn torus_action(n: usize, k: usize, weights: Vec<Vec<f64>>) -> Self {
         Self {
             group_dim: k,
@@ -56,7 +58,8 @@ impl MomentMap {
         }
     }
 
-    /// μⱼ = Σᵢ wⱼᵢ (xᵢ² + yᵢ²)/2 with the point ordered (x₁, y₁, x₂, y₂, …).
+    /// μⱼ = Σᵢ wⱼᵢ (xᵢ² + yᵢ²)/2 with the point ordered (x₁, …, xₙ, y₁, …, yₙ),
+    /// the block convention of [`crate::SymplecticForm::standard`].
     /// `None` unless the weights are `group_dim` rows of `ambient_dim / 2`,
     /// the point has `ambient_dim` entries and the result is finite.
     pub fn evaluate(&self, point: &DVector<f64>) -> Option<DVector<f64>> {
@@ -74,10 +77,7 @@ impl MomentMap {
             .map(|row| {
                 row.iter()
                     .enumerate()
-                    .map(|(i, w)| {
-                        w * (point[2 * i] * point[2 * i] + point[2 * i + 1] * point[2 * i + 1])
-                            / 2.0
-                    })
+                    .map(|(i, w)| w * (point[i] * point[i] + point[n + i] * point[n + i]) / 2.0)
                     .sum()
             })
             .collect();
@@ -91,17 +91,19 @@ impl MomentMap {
 /// Hamiltonian group action.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HamiltonianAction {
-    /// Name of the group
+    /// Group label.
     pub group_name: String,
-    /// Dimension of the group
+    /// Group dimension.
     pub group_dim: usize,
-    /// The moment map
+    /// Moment map.
     pub moment_map: MomentMap,
-    /// Whether the action is effective
+    /// Effectiveness flag (stored, not computed).
     pub effective: bool,
 }
 
 impl HamiltonianAction {
+    /// The diagonal `S¹` action on `Cⁿ`, labelled `"S¹"`.
+    /// `None` for `n = 0` or above `MAX_HALF_DIM`.
     pub fn standard_s1(n: usize) -> Option<Self> {
         Some(Self {
             group_name: "S¹".into(),

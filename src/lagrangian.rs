@@ -4,11 +4,12 @@ use crate::symplectic_form::{columns, rank, SymplecticForm};
 use nalgebra::{Complex, DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
-/// A Lagrangian submanifold (simplified: represented by a parametrization).
-/// A submanifold L of (M, ω) is Lagrangian if dim(L) = n (half of dim(M) = 2n)
-/// and ω|_L = 0 (totally isotropic).
+/// A **label** for a standard Lagrangian in `R²ⁿ = T*Rⁿ` (name, dimension,
+/// kind). No geometry is stored; use [`graph_lagrangian`] or explicit bases
+/// with [`verify_lagrangian`] for computation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LagrangianSubmanifold {
+    /// Label.
     pub name: String,
     /// Dimension of the Lagrangian (should be half the ambient dimension)
     pub dimension: usize,
@@ -82,14 +83,19 @@ pub fn verify_lagrangian(form: &SymplecticForm, basis: &[DVector<f64>]) -> Lagra
 /// Result of checking Lagrangian conditions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LagrangianCheck {
+    /// `is_isotropic && is_half_dimension`.
     pub is_lagrangian: bool,
+    /// All pairwise `|ω| ≤ 1e-10`.
     pub is_isotropic: bool,
+    /// `basis.len() == n`.
     pub is_half_dimension: bool,
+    /// `ω(bᵢ, bⱼ)` for `i ≤ j`, row-major.
     pub pairwise_products: Vec<f64>,
 }
 
-/// Generate a linear Lagrangian subspace of (R^{2n}, ω₀).
-/// Given an n×n matrix A, the graph {(x, Ax) : x ∈ R^n} is Lagrangian iff A is symmetric.
+/// Basis `(eᵢ, A eᵢ)` of the graph `{(x, Ax)}` in block coordinates — a
+/// Lagrangian of `(R²ⁿ, ω₀)` iff `A` is symmetric. `None` if `A` is not
+/// square or `|A − Aᵀ|` has an entry `> 1e-10`.
 pub fn graph_lagrangian(a: &DMatrix<f64>) -> Option<Vec<DVector<f64>>> {
     let n = a.nrows();
     if a.ncols() != n {

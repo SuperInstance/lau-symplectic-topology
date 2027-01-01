@@ -11,15 +11,16 @@ use serde::{Deserialize, Serialize};
 /// Result of a symplectic reduction computation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReductionResult {
-    /// Original manifold dimension
+    /// `dim M`.
     pub original_dim: usize,
-    /// Group dimension
+    /// `dim G`.
     pub group_dim: usize,
-    /// Reduced manifold dimension
+    /// `dim M − 2 dim G`, or 0 when that is negative.
     pub reduced_dim: usize,
-    /// Name of the reduced space
+    /// Label.
     pub description: String,
-    /// Whether the reduction is valid
+    /// `true` iff `dim M − 2 dim G` is positive and even. (Zero-dimensional
+    /// quotients — points — are reported as not valid by this convention.)
     pub valid: bool,
 }
 
@@ -58,17 +59,20 @@ pub fn reduce_to_cp_n(n: usize) -> ReductionResult {
     }
 }
 
-/// Reduction of T² action on T*T²: reducing by first S¹ gives T*S¹.
+/// [`marsden_weinstein_reduce`] with a fixed label.
 pub fn reduce_torus_action(total_dim: usize, torus_dim: usize) -> ReductionResult {
     marsden_weinstein_reduce(total_dim, torus_dim, "Reduced torus action")
 }
 
+/// `true` iff the dimension bookkeeping of a Marsden–Weinstein reduction of
+/// an `m_dim`-dimensional manifold by a `g_dim`-dimensional group is valid.
 pub fn verify_reduction_dimension(m_dim: usize, g_dim: usize) -> bool {
     marsden_weinstein_reduce(m_dim, g_dim, "").valid
 }
 
-/// Perform reduction on a symplectic form at a specific level set.
-/// Returns the reduced symplectic form (simplified: just tracks dimension).
+/// The **standard** form `ω₀` on `R^{dim − 2·rank}`, or `None` if that
+/// dimension is negative, zero or odd. The input form's matrix is not
+/// used: this is dimension bookkeeping, not a computed reduced form.
 pub fn reduce_symplectic_form(
     form: &SymplecticForm,
     moment_map_rank: usize,

@@ -39,8 +39,9 @@ pub struct FloerComplex {
     pub generators: Vec<FloerCriticalPoint>,
     /// Trajectories (differential)
     pub trajectories: Vec<FloerTrajectory>,
-    /// Grading range
+    /// Smallest grading among generators (0 if none).
     pub min_index: i32,
+    /// Largest grading among generators (0 if none).
     pub max_index: i32,
 }
 
@@ -89,8 +90,9 @@ impl FloerComplex {
         ok
     }
 
-    /// Compute the boundary operator ∂: CF_k → CF_{k-1}.
-    /// Returns a matrix representing ∂ over Z/2.
+    /// `∂_k: CF_k → CF_{k−1}` over `Z/2`, as rows = degree-`k`
+    /// generators, columns = degree-`k−1` generators (insertion order); entry
+    /// = number of recorded trajectories mod 2.
     pub fn boundary_matrix(&self, k: i32) -> Vec<Vec<u8>> {
         let source: Vec<usize> = self
             .generators
@@ -192,8 +194,8 @@ impl Default for FloerComplex {
     }
 }
 
-/// Conley-Zehnder index for a periodic orbit.
-/// For the standard harmonic oscillator at level n: CZ = 2n.
+/// Toy grading `2·level` used by [`harmonic_oscillator_complex`]. Not a
+/// computed Conley–Zehnder index (which depends on the linearised flow).
 pub fn conley_zehnder_index(harmonic_level: usize) -> i32 {
     i32::try_from(harmonic_level).map_or(i32::MAX, |l| l.saturating_mul(2))
 }
