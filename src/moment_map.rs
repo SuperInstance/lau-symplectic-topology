@@ -1,25 +1,23 @@
 //! Moment maps and Hamiltonian group actions.
-//!
-//! A moment map μ: M → g* for a Hamiltonian G-action on (M, ω).
-//! Properties:
-//! 1. dμ^ξ = ι_{X_ξ} ω for all ξ ∈ g (where X_ξ is the infinitesimal generator)
-//! 2. μ is G-equivariant: μ(g·x) = Ad*_g(μ(x))
-//! 3. Components satisfy the moment-map Poisson-bracket condition
 
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 
-/// Moment map of a linear torus action on `Cⁿ = R²ⁿ`:
-/// `μⱼ(z) = Σᵢ wⱼᵢ |zᵢ|²/2`, with `zᵢ = xᵢ + i yᵢ` in the **block**
-/// convention `(x₁…xₙ, y₁…yₙ)` of [`crate::SymplecticForm::standard`].
+/// A moment map μ: M → g* for a Hamiltonian G-action on (M, ω).
+/// Properties:
+/// 1. dμ^ξ = ι_{X_ξ} ω for all ξ ∈ g (where X_ξ is the infinitesimal generator)
+/// 2. μ is G-equivariant: μ(g·x) = Ad*_g(μ(x))
+/// 3. Components μ_ξ = ⟨μ, ξ⟩ satisfy {μ_ξ, μ_η} = μ_{[ξ,η]} (moment map condition)
+
+/// A moment map for a torus action on R^{2n}.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MomentMap {
     /// Torus rank `k`.
     pub group_dim: usize,
     /// `2n`.
     pub ambient_dim: usize,
-    /// Weight matrix `w` (`k` rows of `n` entries). A missing row or entry
-    /// is read as weight `1.0`.
+    /// Weight matrix `w` (`k` rows of `n` entries). A row of the wrong
+    /// length makes [`Self::evaluate`] answer `None`.
     pub coefficients: Vec<Vec<f64>>,
     /// Name/description
     pub name: String,
@@ -32,94 +30,61 @@ impl MomentMap {
         Self {
             group_dim: 1,
             ambient_dim: 2,
-            coefficients: vec![vec![1.0]],
+            coefficients: vec![vec![1.0]], // μ = (x² + y²)/2
             name: "S¹ rotation on C".into(),
         }
     }
 
-    /// Diagonal `S¹` on `Cⁿ`: `μ(z) = |z|²/2`.
-    pub fn diagonal_s1(n: usize) -> Self {
-        Self {
+    /// Weight 1 on every coordinate of C^n, for `1 <= n <= MAX_HALF_DIM`.
+    pub fn diagonal_s1(n: usize) -> Option<Self> {
+        if n == 0 || n > crate::MAX_HALF_DIM {
+            return None;
+        }
+        Some(Self {
             group_dim: 1,
             ambient_dim: 2 * n,
-            coefficients: vec![vec![1.0; n]], // all weights = 1 for diagonal action
+            coefficients: vec![vec![1.0; n]],
             name: format!("Diagonal S¹ on C^{}", n),
-        }
+        })
     }
 
     /// `Tᵏ` on `Cⁿ` with weight matrix `weights` (`k × n`), unvalidated.
     pub fn torus_action(n: usize, k: usize, weights: Vec<Vec<f64>>) -> Self {
         Self {
             group_dim: k,
-            ambient_dim: 2 * n,
+            ambient_dim: n.saturating_mul(2),
             coefficients: weights,
             name: format!("T^{} action on C^{}", k, n),
         }
     }
 
-    /// `μ(p) ∈ Rᵏ` with `|zᵢ|² = p[i]² + p[n+i]²` (block convention).
-    /// Earlier releases paired `(p[2i], p[2i+1])`, which are not conjugate
-    /// coordinates for this crate's `ω₀` when `n ≥ 2`.
-    ///
-    /// # Panics
-    /// If `point.len() < 2n`.
-    pub fn evaluate(&self, point: &DVector<f64>) -> DVector<f64> {
+    /// μⱼ = Σᵢ wⱼᵢ (xᵢ² + yᵢ²)/2 with the point ordered (x₁, …, xₙ, y₁, …, yₙ),
+    /// the block convention of [`crate::SymplecticForm::standard`].
+    /// `None` unless the weights are `group_dim` rows of `ambient_dim / 2`,
+    /// the point has `ambient_dim` entries and the result is finite.
+    pub fn evaluate(&self, point: &DVector<f64>) -> Option<DVector<f64>> {
         let n = self.ambient_dim / 2;
-        let mut result = vec![0.0; self.group_dim];
-        for (j, result_val) in result.iter_mut().enumerate().take(self.group_dim) {
-            for i in 0..n {
-                let w = if j < self.coefficients.len() && i < self.coefficients[j].len() {
-                    self.coefficients[j][i]
-                } else {
-                    1.0 // default: unit weight for diagonal action
-                };
-                *result_val += w * (point[i] * point[i] + point[n + i] * point[n + i]) / 2.0;
-            }
+        if point.len() != self.ambient_dim
+            || !self.ambient_dim.is_multiple_of(2)
+            || self.coefficients.len() != self.group_dim
+            || self.coefficients.iter().any(|row| row.len() != n)
+        {
+            return None;
         }
-        DVector::from_vec(result)
-    }
-
-    /// **Does not test convexity.** Returns `true` iff `μ` is finite at every
-    /// sample point (or there are fewer than 3 points, or `k = 0`). Convexity
-    /// of the image (Atiyah; Guillemin–Sternberg, for compact `M`) is a
-    /// theorem, not something a finite sample can check.
-    pub fn check_convexity(&self, points: &[DVector<f64>]) -> bool {
-        if points.len() < 3 || self.group_dim == 0 {
-            return true;
-        }
-        // Convexity theorem: image is always convex for torus actions
-        // We just verify evaluation works on all points
-        for p in points {
-            let val = self.evaluate(p);
-            if !val.iter().all(|x| x.is_finite()) {
-                return false;
-            }
-        }
-        true
-    }
-}
-
-/// A list of vertices in `Rᵏ` meant to describe a moment image.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MomentPolytope {
-    /// Vertices.
-    pub vertices: Vec<DVector<f64>>,
-    /// `k`.
-    pub dimension: usize,
-}
-
-impl MomentPolytope {
-    /// **Placeholder:** returns the single vertex `0 ∈ Rᵏ`, ignoring the
-    /// weights. (For a linear action on non-compact `Cⁿ` the image is the
-    /// cone generated by the weight columns, not a polytope.)
-    #[deprecated(since = "0.1.1", note = "returns only the origin; weights are ignored")]
-    pub fn from_weights(_n: usize, k: usize, _weights: &[Vec<f64>]) -> Self {
-        // Simplified: return origin as vertex (full computation requires toric geometry)
-        let vertices = vec![DVector::zeros(k)];
-        Self {
-            vertices,
-            dimension: k,
-        }
+        let result: Vec<f64> = self
+            .coefficients
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .enumerate()
+                    .map(|(i, w)| w * (point[i] * point[i] + point[n + i] * point[n + i]) / 2.0)
+                    .sum()
+            })
+            .collect();
+        result
+            .iter()
+            .all(|x| x.is_finite())
+            .then(|| DVector::from_vec(result))
     }
 }
 
@@ -137,24 +102,15 @@ pub struct HamiltonianAction {
 }
 
 impl HamiltonianAction {
-    /// Diagonal `S¹` on `Cⁿ`, labelled `"S¹"`.
-    pub fn standard_s1(n: usize) -> Self {
-        Self {
+    /// The diagonal `S¹` action on `Cⁿ`, labelled `"S¹"`.
+    /// `None` for `n = 0` or above `MAX_HALF_DIM`.
+    pub fn standard_s1(n: usize) -> Option<Self> {
+        Some(Self {
             group_name: "S¹".into(),
             group_dim: 1,
-            moment_map: MomentMap::diagonal_s1(n),
+            moment_map: MomentMap::diagonal_s1(n)?,
             effective: true,
-        }
-    }
-
-    /// **Label check:** `true` iff `group_name` contains `"S¹"` or `"T"`.
-    /// No bracket is computed. (Mathematically, every [`MomentMap`] this
-    /// crate can represent has components depending only on the `|zᵢ|²`,
-    /// whose Poisson brackets vanish, so the torus condition
-    /// `{μ_ξ, μ_η} = 0` always holds for them.)
-    pub fn verify_moment_map_condition(&self) -> bool {
-        // For torus actions, this is automatic (Poisson brackets of components vanish)
-        self.group_name.contains("S¹") || self.group_name.contains("T")
+        })
     }
 }
 
@@ -171,9 +127,9 @@ mod tests {
 
     #[test]
     fn test_diagonal_s1_evaluate() {
-        let mu = MomentMap::diagonal_s1(2);
+        let mu = MomentMap::diagonal_s1(2).unwrap();
         let p = DVector::from_vec(vec![1.0, 0.0, 0.0, 1.0]);
-        let val = mu.evaluate(&p);
+        let val = mu.evaluate(&p).unwrap();
         // μ = (|z₁|² + |z₂|²)/2 = (1 + 1)/2 = 1.0
         // Default weights are all 1.0 since coefficients are zeros
         assert!((val[0] - 1.0).abs() < 1e-10);
@@ -181,9 +137,9 @@ mod tests {
 
     #[test]
     fn test_moment_map_at_origin() {
-        let mu = MomentMap::diagonal_s1(3);
+        let mu = MomentMap::diagonal_s1(3).unwrap();
         let p = DVector::zeros(6);
-        let val = mu.evaluate(&p);
+        let val = mu.evaluate(&p).unwrap();
         assert!(val[0].abs() < 1e-10);
     }
 
@@ -191,7 +147,7 @@ mod tests {
     fn test_torus_action_evaluate() {
         let mu = MomentMap::torus_action(2, 2, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
         let p = DVector::from_vec(vec![1.0, 0.0, 0.0, 2.0]);
-        let val = mu.evaluate(&p);
+        let val = mu.evaluate(&p).unwrap();
         // μ₁ = 1*(1)/2 + 0*(4)/2 = 0.5
         // μ₂ = 0*(1)/2 + 1*(4)/2 = 2.0
         assert!((val[0] - 0.5).abs() < 1e-10);
@@ -199,33 +155,9 @@ mod tests {
     }
 
     #[test]
-    fn test_convexity_check() {
-        let mu = MomentMap::diagonal_s1(2);
-        let pts = vec![
-            DVector::from_vec(vec![1.0, 0.0, 0.0, 0.0]),
-            DVector::from_vec(vec![0.0, 0.0, 1.0, 0.0]),
-            DVector::from_vec(vec![0.0, 1.0, 0.0, 1.0]),
-        ];
-        assert!(mu.check_convexity(&pts));
-    }
-
-    #[test]
     fn test_hamiltonian_action_s1() {
-        let action = HamiltonianAction::standard_s1(2);
+        let action = HamiltonianAction::standard_s1(2).unwrap();
         assert!(action.effective);
         assert_eq!(action.group_dim, 1);
-    }
-
-    #[test]
-    fn test_moment_map_condition_abelian() {
-        let action = HamiltonianAction::standard_s1(2);
-        assert!(action.verify_moment_map_condition());
-    }
-
-    #[test]
-    #[allow(deprecated)]
-    fn test_moment_polytope() {
-        let poly = MomentPolytope::from_weights(3, 2, &[vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]]);
-        assert_eq!(poly.dimension, 2);
     }
 }

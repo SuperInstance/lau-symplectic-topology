@@ -1,5 +1,17 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
+#![allow(
+    clippy::empty_line_after_doc_comments,
+    clippy::doc_lazy_continuation,
+    clippy::needless_range_loop
+)]
+//! # lau-symplectic-topology
+//!
+//! Symplectic topology: the study of symplectic manifolds beyond local linear algebra.
+//!
+//! Covers symplectic capacities, embedding problems, Arnold's conjecture,
+//! Lagrangian submanifolds, symplectic reduction, moment maps, Floer homology,
+//! and agent phase space structure.
 
 pub mod agent_phase;
 pub mod arnold;

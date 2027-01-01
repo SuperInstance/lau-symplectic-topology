@@ -63,14 +63,17 @@ pub struct AgentPhaseSpace {
 }
 
 impl AgentPhaseSpace {
-    /// Create a new agent phase space.
-    pub fn new(name: &str, n_dof: usize, energy_bound: f64) -> Self {
-        Self {
+    /// `None` unless `1 <= n_dof <= MAX_HALF_DIM` and the bound is finite and >= 0.
+    pub fn new(name: &str, n_dof: usize, energy_bound: f64) -> Option<Self> {
+        if !energy_bound.is_finite() || energy_bound < 0.0 {
+            return None;
+        }
+        Some(Self {
             n_dof,
-            form: SymplecticForm::standard(n_dof),
+            form: SymplecticForm::standard(n_dof)?,
             energy_bound,
             name: name.to_string(),
-        }
+        })
     }
 
     /// Gromov width `π·energy_bound²` of the reachable ball.
@@ -81,7 +84,7 @@ impl AgentPhaseSpace {
     /// `|state| ≤ energy_bound` (Euclidean norm of the phase vector).
     pub fn is_reachable(&self, state: &AgentState) -> bool {
         let v = DVector::from_vec(state.phase_vector.clone());
-        v.norm() <= self.energy_bound
+        v.len() == self.form.dimension() && v.norm() <= self.energy_bound
     }
 
     /// `possible` iff both states are reachable. (Inside a ball any two
@@ -103,7 +106,11 @@ impl AgentPhaseSpace {
             from_reachable: from_reach,
             to_reachable: to_reach,
             symplectic_area,
-            energy_cost: (v_to - v_from).norm(),
+            energy_cost: if v_from.len() == v_to.len() {
+                (v_to - v_from).norm()
+            } else {
+                f64::NAN
+            },
         }
     }
 
@@ -111,7 +118,7 @@ impl AgentPhaseSpace {
     /// `π·energy_bound²/n_dof` (the ball's width shared equally). Fixed
     /// values, not computed from any Hamiltonian.
     pub fn accessible_modes(&self) -> Vec<ModeInfo> {
-        (0..self.n_dof)
+        (0..self.n_dof.min(crate::MAX_HALF_DIM))
             .map(|i| ModeInfo {
                 mode_index: i,
                 frequency: 1.0, // Standard harmonic oscillator
@@ -159,9 +166,9 @@ pub struct ModeInfo {
     pub capacity: f64,
 }
 
-/// Bundle of the toy quantities above; `max_focus_radius = energy_bound`.
-pub fn analyze_agent_phase_space(n_dof: usize, energy_bound: f64) -> AgentAnalysis {
-    let ps = AgentPhaseSpace::new("agent", n_dof, energy_bound);
+/// Analyze the phase space structure for an agent with given state dimension.
+pub fn analyze_agent_phase_space(n_dof: usize, energy_bound: f64) -> Option<AgentAnalysis> {
+    let ps = AgentPhaseSpace::new("agent", n_dof, energy_bound)?;
     let cap = ps.reachable_capacity();
     let modes = ps.accessible_modes();
     let lagrangians = ps.consistent_state_manifolds();
@@ -169,14 +176,14 @@ pub fn analyze_agent_phase_space(n_dof: usize, energy_bound: f64) -> AgentAnalys
     // Check non-squeezing: what's the maximum "focused" state reachable?
     let max_focus_radius = (cap / std::f64::consts::PI).sqrt();
 
-    AgentAnalysis {
+    Some(AgentAnalysis {
         n_dof,
         energy_bound,
         total_capacity: cap,
         accessible_modes: modes,
         lagrangian_structures: lagrangians,
         max_focus_radius,
-    }
+    })
 }
 
 /// Complete analysis of an agent's phase space.
@@ -210,28 +217,28 @@ mod tests {
 
     #[test]
     fn test_phase_space_creation() {
-        let ps = AgentPhaseSpace::new("test", 3, 10.0);
+        let ps = AgentPhaseSpace::new("test", 3, 10.0).unwrap();
         assert_eq!(ps.n_dof, 3);
         assert_eq!(ps.form.dimension(), 6);
     }
 
     #[test]
     fn test_reachable_state() {
-        let ps = AgentPhaseSpace::new("test", 2, 5.0);
+        let ps = AgentPhaseSpace::new("test", 2, 5.0).unwrap();
         let s = AgentState::new("in", &[1.0, 0.0], &[0.0, 1.0]);
         assert!(ps.is_reachable(&s));
     }
 
     #[test]
     fn test_unreachable_state() {
-        let ps = AgentPhaseSpace::new("test", 2, 1.0);
+        let ps = AgentPhaseSpace::new("test", 2, 1.0).unwrap();
         let s = AgentState::new("out", &[5.0, 5.0], &[5.0, 5.0]);
         assert!(!ps.is_reachable(&s));
     }
 
     #[test]
     fn test_transition_possible() {
-        let ps = AgentPhaseSpace::new("test", 1, 5.0);
+        let ps = AgentPhaseSpace::new("test", 1, 5.0).unwrap();
         let s1 = AgentState::new("a", &[1.0], &[0.0]);
         let s2 = AgentState::new("b", &[0.0], &[1.0]);
         let r = ps.can_transition(&s1, &s2);
@@ -240,7 +247,7 @@ mod tests {
 
     #[test]
     fn test_transition_blocked() {
-        let ps = AgentPhaseSpace::new("test", 1, 0.5);
+        let ps = AgentPhaseSpace::new("test", 1, 0.5).unwrap();
         let s1 = AgentState::new("a", &[0.1], &[0.1]);
         let s2 = AgentState::new("b", &[5.0], &[5.0]);
         let r = ps.can_transition(&s1, &s2);
@@ -250,14 +257,14 @@ mod tests {
 
     #[test]
     fn test_accessible_modes() {
-        let ps = AgentPhaseSpace::new("test", 3, 3.0);
+        let ps = AgentPhaseSpace::new("test", 3, 3.0).unwrap();
         let modes = ps.accessible_modes();
         assert_eq!(modes.len(), 3);
     }
 
     #[test]
     fn test_consistent_state_manifolds() {
-        let ps = AgentPhaseSpace::new("test", 2, 5.0);
+        let ps = AgentPhaseSpace::new("test", 2, 5.0).unwrap();
         let lag = ps.consistent_state_manifolds();
         assert_eq!(lag.len(), 2);
         assert_eq!(lag[0].dimension, 2);
@@ -265,7 +272,7 @@ mod tests {
 
     #[test]
     fn test_agent_analysis() {
-        let a = analyze_agent_phase_space(2, 5.0);
+        let a = analyze_agent_phase_space(2, 5.0).unwrap();
         assert_eq!(a.n_dof, 2);
         assert!(a.total_capacity > 0.0);
         assert!(a.max_focus_radius > 0.0);
@@ -273,7 +280,7 @@ mod tests {
 
     #[test]
     fn test_symplectic_area_transition() {
-        let ps = AgentPhaseSpace::new("test", 1, 10.0);
+        let ps = AgentPhaseSpace::new("test", 1, 10.0).unwrap();
         let s1 = AgentState::new("a", &[1.0], &[0.0]);
         let s2 = AgentState::new("b", &[0.0], &[1.0]);
         let r = ps.can_transition(&s1, &s2);
